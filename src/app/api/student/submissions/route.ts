@@ -8,6 +8,8 @@ import { extractHandwrittenSolution } from "@/services/ai/extract";
 import { runFullEvaluationPipeline } from "@/services/ai/pipeline";
 import type { CheckingMode } from "@/types";
 
+export const maxDuration = 60;
+
 export async function GET() {
   try {
     const session = await requireAuth("STUDENT");

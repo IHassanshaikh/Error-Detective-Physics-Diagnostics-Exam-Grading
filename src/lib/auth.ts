@@ -1,7 +1,9 @@
+import crypto from "crypto";
 import argon2 from "argon2";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
-import { prisma } from "./prisma";
+import type { PrismaClient } from "@prisma/client";
+import { isVercelTemporaryDb, prisma } from "./prisma";
 import type { UserRole } from "@/types";
 
 const SESSION_COOKIE_NAME = "ed_session";
@@ -90,6 +92,94 @@ export async function getCurrentSession(): Promise<SessionPayload | null> {
   return verifySessionToken(token);
 }
 
+/**
+ * Ensures a verified JWT session maps to existing user/profile rows on the active
+ * ephemeral /tmp SQLite instance (reconciling stale IDs by email or recreating a
+ * newly registered user from another serverless instance).
+ */
+export async function resolveSessionInDatabase(
+  session: SessionPayload,
+  client: PrismaClient = prisma
+): Promise<SessionPayload> {
+  const byId = await client.user.findUnique({
+    where: { id: session.userId },
+    include: { studentProfile: true, examinerProfile: true },
+  });
+  if (byId) {
+    return {
+      ...session,
+      studentProfileId: byId.studentProfile?.id ?? session.studentProfileId,
+      examinerProfileId: byId.examinerProfile?.id ?? session.examinerProfileId,
+    };
+  }
+
+  const byEmail = await client.user.findUnique({
+    where: { email: session.email },
+    include: { studentProfile: true, examinerProfile: true },
+  });
+  if (byEmail) {
+    return {
+      ...session,
+      userId: byEmail.id,
+      studentProfileId: byEmail.studentProfile?.id ?? session.studentProfileId,
+      examinerProfileId: byEmail.examinerProfile?.id ?? session.examinerProfileId,
+    };
+  }
+
+  try {
+    const placeholderHash = await hashPassword(crypto.randomUUID());
+    const created = await client.user.create({
+      data: {
+        id: session.userId,
+        name: session.name,
+        email: session.email,
+        passwordHash: placeholderHash,
+        role: session.role,
+        ...(session.role === "STUDENT"
+          ? {
+              studentProfile: {
+                create: {
+                  ...(session.studentProfileId ? { id: session.studentProfileId } : {}),
+                  gradeLevel: "Undergraduate",
+                },
+              },
+            }
+          : {
+              examinerProfile: {
+                create: {
+                  ...(session.examinerProfileId ? { id: session.examinerProfileId } : {}),
+                  department: "Physics",
+                  institution: "Academic Department",
+                },
+              },
+            }),
+      },
+      include: { studentProfile: true, examinerProfile: true },
+    });
+
+    return {
+      ...session,
+      userId: created.id,
+      studentProfileId: created.studentProfile?.id ?? session.studentProfileId,
+      examinerProfileId: created.examinerProfile?.id ?? session.examinerProfileId,
+    };
+  } catch (err) {
+    const raced = await client.user.findUnique({
+      where: { email: session.email },
+      include: { studentProfile: true, examinerProfile: true },
+    });
+    if (raced) {
+      return {
+        ...session,
+        userId: raced.id,
+        studentProfileId: raced.studentProfile?.id ?? session.studentProfileId,
+        examinerProfileId: raced.examinerProfile?.id ?? session.examinerProfileId,
+      };
+    }
+    throw err;
+  }
+}
+
 export async function requireAuth(allowedRole?: UserRole): Promise<SessionPayload> {
   const session = await getCurrentSession();
   if (!session) {
@@ -97,6 +187,9 @@ export async function requireAuth(allowedRole?: UserRole): Promise<SessionPayloa
   }
   if (allowedRole && session.role !== allowedRole) {
     throw new Error("FORBIDDEN");
+  }
+  if (isVercelTemporaryDb()) {
+    return resolveSessionInDatabase(session);
   }
   return session;
 }

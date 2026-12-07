@@ -63,12 +63,14 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
   const examinerUser = await prisma.user.upsert({
     where: { email: "examiner@errordetective.edu" },
     create: {
+      id: "demo-examiner-user",
       name: "Dr. Elena Vance",
       email: "examiner@errordetective.edu",
       passwordHash: examinerHash,
       role: "EXAMINER",
       examinerProfile: {
         create: {
+          id: "demo-examiner-profile",
           department: "Department of Physics",
           institution: "Institute of Applied Mechanics",
           defaultMode: "BALANCED",
@@ -82,12 +84,14 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
   const studentUser = await prisma.user.upsert({
     where: { email: "student@errordetective.edu" },
     create: {
+      id: "demo-student-user",
       name: "Aarav Sharma",
       email: "student@errordetective.edu",
       passwordHash: studentHash,
       role: "STUDENT",
       studentProfile: {
         create: {
+          id: "demo-student-profile",
           rollNumber: "PHY-2026-042",
           gradeLevel: "Undergraduate Year 1",
           targetSubject: "Newtonian Mechanics",
@@ -149,6 +153,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
   if (!existingExam) {
     await prisma.exam.create({
       data: {
+        id: "demo-midterm-exam",
         examinerId: examinerUser.examinerProfile!.id,
         title: "Midterm Assessment: Newtonian Mechanics",
         subject: "Physics - Newtonian Mechanics",

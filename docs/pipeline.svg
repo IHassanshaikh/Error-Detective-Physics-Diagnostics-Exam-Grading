@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="1120" height="420" role="img" aria-label="Error Detective 5-Stage Fail-Closed Verification Pipeline">
+  <defs>
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#1E293B" />
+    </pattern>
+    <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#5ED3DF" />
+    </marker>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#64748B" />
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1120" height="420" rx="16" fill="#0F172A" />
+  <rect width="1120" height="420" rx="16" fill="url(#dotGrid)" />
+  <rect x="0.5" y="0.5" width="1119" height="419" rx="16" fill="none" stroke="#1E293B" />
+
+  <!-- Header Row -->
+  <rect x="41" y="24" width="286" height="28" rx="6" fill="#17232D" stroke="#263849" />
+  <text x="55" y="42" fill="#5ED3DF" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" letter-spacing="0.8">5-STAGE FAIL-CLOSED PIPELINE</text>
+
+  <rect x="647" y="24" width="432" height="28" rx="6" fill="#17232D" stroke="#263849" />
+  <text x="863" y="42" text-anchor="middle" fill="#94A3B8" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11.5" font-weight="500">AI extracts &amp; reasons  ·  SymPy &amp; Pint prove  ·  TypeScript scores</text>
+
+  <!-- Stage 1 -->
+  <rect x="41" y="76" width="190" height="144" rx="12" fill="#17232D" stroke="#2B3E50" />
+  <rect x="41" y="76" width="190" height="4" rx="2" fill="#64748B" />
+  <text x="57" y="102" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700">STAGE 01 · VISION PREP</text>
+  <text x="57" y="127" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">OpenCV + Pillow</text>
+  <text x="57" y="152" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• Min-area skew deskew</text>
+  <text x="57" y="172" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• NLMeans denoising</text>
+  <text x="57" y="192" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• CLAHE contrast boost</text>
+
+  <line x1="231" y1="148" x2="250" y2="148" stroke="#64748B" stroke-width="2" marker-end="url(#arrowSlate)" />
+
+  <!-- Stage 2 -->
+  <rect x="253" y="76" width="190" height="144" rx="12" fill="#17232D" stroke="#2B3E50" />
+  <rect x="253" y="76" width="190" height="4" rx="2" fill="#3B82F6" />
+  <text x="269" y="102" fill="#93C5FD" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700">STAGE 02 · OCR + BBOX</text>
+  <text x="269" y="127" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">Gemini 2.5 Flash</text>
+  <text x="269" y="152" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• Numbered LaTeX steps</text>
+  <text x="269" y="172" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• Page &amp; question BBox</text>
+  <text x="269" y="192" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• Missing-part re-read</text>
+
+  <line x1="443" y1="148" x2="462" y2="148" stroke="#5ED3DF" stroke-width="2" marker-end="url(#arrowCyan)" />
+
+  <!-- Stage 3 (Highlighted Fail-Closed Verifier) -->
+  <rect x="465" y="76" width="190" height="144" rx="12" fill="#132631" stroke="#5ED3DF" stroke-width="1.5" />
+  <rect x="465" y="76" width="190" height="4" rx="2" fill="#5ED3DF" />
+  <text x="481" y="102" fill="#5ED3DF" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700">STAGE 03 · MATH PROOF</text>
+  <text x="481" y="127" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">SymPy + Pint</text>
+  <text x="481" y="152" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• Part-by-part equivalence</text>
+  <text x="481" y="172" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• Dimensional SI unit check</text>
+  <text x="481" y="192" fill="#5ED3DF" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="600">• Fails closed if offline</text>
+
+  <line x1="655" y1="148" x2="674" y2="148" stroke="#5ED3DF" stroke-width="2" marker-end="url(#arrowCyan)" />
+
+  <!-- Stage 4 -->
+  <rect x="677" y="76" width="190" height="144" rx="12" fill="#17232D" stroke="#2B3E50" />
+  <rect x="677" y="76" width="190" height="4" rx="2" fill="#21865B" />
+  <text x="693" y="102" fill="#6EE7B7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700">STAGE 04 · GUARD-RAIL</text>
+  <text x="693" y="127" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">Reconciliation</text>
+  <text x="693" y="152" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• Clears false LLM flags</text>
+  <text x="693" y="172" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• Pinpoints 1st error step</text>
+  <text x="693" y="192" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• 7 error DNA categories</text>
+
+  <line x1="867" y1="148" x2="886" y2="148" stroke="#64748B" stroke-width="2" marker-end="url(#arrowSlate)" />
+
+  <!-- Stage 5 -->
+  <rect x="889" y="76" width="190" height="144" rx="12" fill="#17232D" stroke="#2B3E50" />
+  <rect x="889" y="76" width="190" height="4" rx="2" fill="#F59E0B" />
+  <text x="905" y="102" fill="#FCD34D" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700">STAGE 05 · SCORING</text>
+  <text x="905" y="127" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">Deterministic Gate</text>
+  <text x="905" y="152" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• Strict / Balanced / Lenient</text>
+  <text x="905" y="172" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• ¼-mark rubric arithmetic</text>
+  <text x="905" y="192" fill="#CBD5E1" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">• Immutable audit log</text>
+
+  <!-- Bottom Panel: First-Error Isolation -->
+  <rect x="41" y="246" width="1038" height="148" rx="12" fill="#131C2A" stroke="#263849" />
+  <text x="64" y="274" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.6">FIRST-ERROR ISOLATION  ·  PREVENTS CASCADING PENALTIES IN BALANCED &amp; LENIENT MODES</text>
+
+  <!-- Step 1 -->
+  <rect x="64" y="292" width="234" height="82" rx="8" fill="#1A2736" stroke="#2A3B4D" />
+  <rect x="64" y="292" width="4" height="82" rx="2" fill="#21865B" />
+  <text x="80" y="313" fill="#8FA0B2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">STEP 1 · FORMULA</text>
+  <text x="80" y="335" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600">F = m · a</text>
+  <text x="80" y="359" fill="#34D399" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11.5" font-weight="600">✓ MET (2 / 2 marks)</text>
+
+  <line x1="298" y1="333" x2="314" y2="333" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrowSlate)" />
+
+  <!-- Step 2 -->
+  <rect x="316" y="292" width="234" height="82" rx="8" fill="#1A2736" stroke="#2A3B4D" />
+  <rect x="316" y="292" width="4" height="82" rx="2" fill="#21865B" />
+  <text x="332" y="313" fill="#8FA0B2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">STEP 2 · SUBSTITUTION</text>
+  <text x="332" y="335" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600">10 = 2 · a</text>
+  <text x="332" y="359" fill="#34D399" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11.5" font-weight="600">✓ MET (2 / 2 marks)</text>
+
+  <line x1="550" y1="333" x2="566" y2="333" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrowSlate)" />
+
+  <!-- Step 3 -->
+  <rect x="568" y="292" width="234" height="82" rx="8" fill="#2B1D22" stroke="#7F1D1D" />
+  <rect x="568" y="292" width="4" height="82" rx="2" fill="#D94B4B" />
+  <text x="584" y="313" fill="#FCA5A5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">STEP 3 · FIRST ERROR</text>
+  <text x="584" y="335" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600">a = 10  (exp: 5 m/s²)</text>
+  <text x="584" y="359" fill="#F87171" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11.5" font-weight="600">✗ CALCULATION_ERROR</text>
+
+  <line x1="802" y1="333" x2="818" y2="333" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrowSlate)" />
+
+  <!-- Step 4 -->
+  <rect x="820" y="292" width="234" height="82" rx="8" fill="#231F18" stroke="#78350F" />
+  <rect x="820" y="292" width="4" height="82" rx="2" fill="#F59E0B" />
+  <text x="836" y="313" fill="#FCD34D" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">STEP 4 · PROPAGATED</text>
+  <text x="836" y="335" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600">Uses a = 10 downstream</text>
+  <text x="836" y="359" fill="#FBBF24" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11.5" font-weight="600">↷ Propagated (50% protected)</text>
+</svg>

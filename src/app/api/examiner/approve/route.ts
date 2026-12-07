@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { approveEvaluationSchema } from "@/lib/validation";
+import { approveEvaluationSchema, parseJsonBody } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
   try {
     const session = await requireAuth("EXAMINER");
-    const body = await req.json();
-    const parsed = approveEvaluationSchema.safeParse(body);
+    const raw = await parseJsonBody(req);
+    if (!raw.ok) {
+      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+    }
+    const parsed = approveEvaluationSchema.safeParse(raw.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Validation failed", details: parsed.error.flatten() },
@@ -22,7 +25,11 @@ export async function POST(req: NextRequest) {
       include: {
         questionAnswer: {
           include: {
-            answerSheet: { include: { exam: true } },
+            answerSheet: {
+              include: {
+                exam: { include: { questions: { select: { id: true } } } },
+              },
+            },
           },
         },
       },
@@ -30,72 +37,87 @@ export async function POST(req: NextRequest) {
 
     if (
       !existing ||
-      existing.questionAnswer?.answerSheet.exam.examinerId !== session.examinerProfileId
+      !existing.questionAnswer ||
+      !session.examinerProfileId ||
+      existing.questionAnswer.answerSheet.exam.examinerId !== session.examinerProfileId
     ) {
       return NextResponse.json({ error: "Evaluation record not found" }, { status: 404 });
     }
 
+    const allowNegative = Boolean(existing.questionAnswer.answerSheet.exam.negativeMarking);
+    const minMarks = allowNegative ? -existing.maximumMarks : 0;
+
+    if (typeof adjustedMarks === "number" && (adjustedMarks < minMarks || adjustedMarks > existing.maximumMarks)) {
+      return NextResponse.json(
+        {
+          error: `Adjusted marks must be between ${minMarks} and ${existing.maximumMarks}.`,
+        },
+        { status: 400 }
+      );
+    }
+
     const previousMarks =
       existing.examinerAdjustedMarks ?? existing.aiAwardedMarks;
-    const boundedAdjusted =
-      typeof adjustedMarks === "number"
-        ? Math.min(existing.maximumMarks, Math.max(0, adjustedMarks))
-        : existing.examinerAdjustedMarks;
+    const nextAdjusted =
+      typeof adjustedMarks === "number" ? adjustedMarks : existing.examinerAdjustedMarks;
 
     const finalMarks = approve
-      ? (boundedAdjusted ?? existing.aiAwardedMarks)
-      : existing.finalApprovedMarks;
+      ? (nextAdjusted ?? existing.aiAwardedMarks)
+      : null;
 
-    const updated = await prisma.evaluationResult.update({
-      where: { id: evaluationId },
-      data: {
-        // NEVER overwrite aiAwardedMarks!
-        examinerAdjustedMarks: boundedAdjusted,
-        finalApprovedMarks: finalMarks,
-        examinerComment: comment ?? existing.examinerComment,
-        examinerApproved: approve ? true : existing.examinerApproved,
-        status: approve ? "APPROVED" : "REVIEWED",
-      },
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      const evalUpdated = await tx.evaluationResult.update({
+        where: { id: evaluationId },
+        data: {
+          // NEVER overwrite aiAwardedMarks!
+          examinerAdjustedMarks: nextAdjusted,
+          finalApprovedMarks: finalMarks,
+          examinerComment: comment !== undefined ? comment : existing.examinerComment,
+          examinerApproved: approve,
+          status: approve ? "APPROVED" : "REVIEWED",
+        },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        evaluationId,
-        examinerUserId: session.userId,
-        action:
-          typeof adjustedMarks === "number" && adjustedMarks !== previousMarks
-            ? "ADJUST_MARKS"
-            : "APPROVE_QUESTION",
-        previousMarks,
-        newMarks: boundedAdjusted ?? previousMarks,
-        reason: comment || (approve ? "Examiner approved result" : "Examiner reviewed marks"),
-      },
-    });
+      const changedMarks =
+        typeof nextAdjusted === "number" && nextAdjusted !== previousMarks;
+      await tx.auditLog.create({
+        data: {
+          evaluationId,
+          examinerUserId: session.userId,
+          action: changedMarks ? "ADJUST_MARKS" : approve ? "APPROVE_QUESTION" : "ADD_COMMENT",
+          previousMarks,
+          newMarks: nextAdjusted ?? previousMarks,
+          reason: comment || (approve ? "Examiner approved result" : "Examiner reviewed marks"),
+        },
+      });
 
-    // Check if all questions on this answer sheet are now approved
-    if (existing.questionAnswer) {
-      const sheetId = existing.questionAnswer.answerSheetId;
-      const allQas = await prisma.questionAnswer.findMany({
+      const qa = existing.questionAnswer!;
+      const sheetId = qa.answerSheetId;
+      const totalExamQuestions = qa.answerSheet.exam.questions.length;
+      const allQas = await tx.questionAnswer.findMany({
         where: { answerSheetId: sheetId },
         include: { evaluationResult: true },
       });
       const allApproved =
+        allQas.length >= totalExamQuestions &&
         allQas.length > 0 &&
-        allQas.every((qa) => qa.evaluationResult?.examinerApproved);
-      if (allApproved) {
-        await prisma.answerSheet.update({
-          where: { id: sheetId },
-          data: { status: "APPROVED" },
-        });
-        await prisma.studentExam.updateMany({
-          where: {
-            studentId: existing.questionAnswer.answerSheet.studentId,
-            examId: existing.questionAnswer.answerSheet.examId,
-          },
-          data: { status: "APPROVED" },
-        });
-      }
-    }
+        allQas.every((item) => item.evaluationResult?.examinerApproved);
+
+      const sheetStatus = allApproved ? "APPROVED" : "EVALUATED";
+      await tx.answerSheet.update({
+        where: { id: sheetId },
+        data: { status: sheetStatus },
+      });
+      await tx.studentExam.updateMany({
+        where: {
+          studentId: qa.answerSheet.studentId,
+          examId: qa.answerSheet.examId,
+        },
+        data: { status: sheetStatus },
+      });
+
+      return evalUpdated;
+    });
 
     return NextResponse.json({ evaluation: updated });
   } catch (err) {

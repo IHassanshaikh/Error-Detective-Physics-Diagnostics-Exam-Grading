@@ -103,9 +103,13 @@ export function calculateDeterministicScore(
     if (item.evidenceStatus === "MET") {
       awarded = item.maximumMarks;
     } else if (item.isPropagatedOnly && policy.preventRepeatedDeductions) {
-      // Avoid repeatedly penalizing a student for one upstream mistake
+      // Avoid repeatedly penalizing a student for one upstream mistake; never award less than partial calc factor
+      const propFactor =
+        item.evidenceStatus === "PARTIAL" && nameLower.includes("calc")
+          ? Math.max(0.5, policy.calculationPartialFactor)
+          : 0.5;
       awarded = policy.rewardPartialReasoning
-        ? roundQuarter(item.maximumMarks * 0.5)
+        ? roundQuarter(item.maximumMarks * propFactor)
         : 0;
     } else if (item.evidenceStatus === "PARTIAL") {
       if (nameLower.includes("calc")) {

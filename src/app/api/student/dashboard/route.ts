@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { ERROR_CATEGORY_LABELS, type ErrorCategory } from "@/types";
+import { aggregateMistakeProfiles } from "@/lib/mistakeAggregation";
 
 export async function GET() {
   try {
@@ -18,10 +18,10 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
     });
 
-    const mistakeProfiles = await prisma.mistakeProfile.findMany({
+    const rawProfiles = await prisma.mistakeProfile.findMany({
       where: { studentId },
-      orderBy: { errorCount: "desc" },
     });
+    const mistakeProfiles = aggregateMistakeProfiles(rawProfiles);
 
     const totalSolved = submissions.length;
     let accuracySum = 0;
@@ -53,13 +53,10 @@ export async function GET() {
     }
 
     const topMistake = mistakeProfiles[0];
-    const topCategoryLabel = topMistake
-      ? ERROR_CATEGORY_LABELS[topMistake.errorCategory as ErrorCategory] ??
-        topMistake.errorCategory
-      : "None recorded yet";
+    const topCategoryLabel = topMistake ? topMistake.label : "None recorded yet";
 
     const practiceQuestions = await prisma.practiceQuestion.findMany({
-      where: topMistake ? { targetCategory: topMistake.errorCategory } : undefined,
+      where: topMistake ? { targetCategory: topMistake.category } : undefined,
       take: 3,
     });
 
@@ -69,20 +66,9 @@ export async function GET() {
         averageAccuracy,
         improvementPercent,
         topMistakeCategory: topCategoryLabel,
-        topMistakeRate:
-          topMistake && topMistake.opportunities > 0
-            ? Math.round((topMistake.errorCount / topMistake.opportunities) * 100)
-            : 0,
+        topMistakeRate: topMistake ? topMistake.errorRate : 0,
       },
-      mistakeProfiles: mistakeProfiles.map((m) => ({
-        category: m.errorCategory,
-        label:
-          ERROR_CATEGORY_LABELS[m.errorCategory as ErrorCategory] ?? m.errorCategory,
-        errorCount: m.errorCount,
-        opportunities: m.opportunities,
-        errorRate:
-          m.opportunities > 0 ? Math.round((m.errorCount / m.opportunities) * 100) : 0,
-      })),
+      mistakeProfiles,
       recentSubmissions: submissions.slice(0, 6).map((s) => ({
         id: s.id,
         topic: s.topic,

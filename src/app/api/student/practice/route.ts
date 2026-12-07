@@ -1,19 +1,19 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { aggregateMistakeProfiles } from "@/lib/mistakeAggregation";
 
 export async function GET() {
   try {
     const session = await requireAuth("STUDENT");
     const profiles = await prisma.mistakeProfile.findMany({
       where: { studentId: session.studentProfileId! },
-      orderBy: { errorCount: "desc" },
     });
 
-    const topCategories = profiles
+    const topCategories = aggregateMistakeProfiles(profiles)
       .filter((p) => p.errorCount > 0)
       .slice(0, 2)
-      .map((p) => p.errorCategory);
+      .map((p) => p.category);
 
     const questions = await prisma.practiceQuestion.findMany({
       orderBy: { difficulty: "asc" },

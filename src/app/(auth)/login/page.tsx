@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PublicNavbar } from "@/components/ui/PublicNavbar";
+import { readApiJson } from "@/lib/safeFetchJson";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -13,6 +14,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   async function submitLogin(targetEmail: string, targetPassword: string) {
+    if (loading) return;
     setError("");
     setLoading(true);
     try {
@@ -21,17 +23,22 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: targetEmail, password: targetPassword }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await readApiJson<{
+        error?: string;
+        user?: { role: "STUDENT" | "EXAMINER" };
+      }>(res, "Login failed");
+      if (!res.ok || !data.user) {
         setError(data.error || "Login failed");
         setLoading(false);
         return;
       }
-      if (data.user.role === "EXAMINER") {
-        router.push("/examiner/dashboard");
-      } else {
-        router.push("/student/dashboard");
-      }
+      const home = data.user.role === "EXAMINER" ? "/examiner/dashboard" : "/student/dashboard";
+      // Return to the page that required sign-in - same-origin paths for this role only (no open redirect).
+      const next = new URLSearchParams(window.location.search).get("next") ?? "";
+      const areaPrefix = data.user.role === "EXAMINER" ? "/examiner/" : "/student/";
+      const safeNext = next.startsWith(areaPrefix) && !next.startsWith("//") && !next.includes("\\") ? next : "";
+      router.push(safeNext || home);
+      router.refresh();
     } catch {
       setError("Network error while signing in.");
       setLoading(false);
@@ -41,8 +48,8 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F8FA]">
       <PublicNavbar />
-      <div className="flex-1 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white rounded-xl border border-[#E4E8ED] p-8 space-y-6">
+      <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md bg-white rounded-xl border border-[#E4E8ED] p-6 sm:p-8 space-y-6">
           <div>
             <h1 className="text-2xl font-bold text-[#17212B]">Sign in to Error Detective</h1>
             <p className="text-xs text-[#697586] mt-1">
@@ -51,7 +58,7 @@ export default function LoginPage() {
           </div>
 
           {error && (
-            <div className="rounded-lg border border-[#F4C2C2] bg-[#FCECEC] px-3.5 py-2.5 text-xs font-medium text-[#D94B4B]">
+            <div role="alert" className="rounded-lg border border-[#F4C2C2] bg-[#FCECEC] px-3.5 py-2.5 text-xs font-medium text-[#D94B4B]">
               {error}
             </div>
           )}
@@ -64,11 +71,14 @@ export default function LoginPage() {
             className="space-y-4"
           >
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="login-email" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Email Address
               </label>
               <input
-                type="email" autoComplete="email"
+                id="login-email"
+                name="email"
+                type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -78,11 +88,14 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="login-password" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Password
               </label>
               <input
-                type="password" autoComplete="current-password"
+                id="login-password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -107,15 +120,17 @@ export default function LoginPage() {
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                disabled={loading}
                 onClick={() => submitLogin("student@errordetective.edu", "Student@123")}
-                className="rounded-lg border border-[#E4E8ED] hover:border-[#1E293B] bg-[#F7F8FA] px-3 py-2 text-xs font-semibold text-[#17212B] cursor-pointer"
+                className="rounded-lg border border-[#E4E8ED] hover:border-[#1E293B] disabled:opacity-60 bg-[#F7F8FA] px-3 py-2 text-xs font-semibold text-[#17212B] cursor-pointer"
               >
                 Demo Student
               </button>
               <button
                 type="button"
+                disabled={loading}
                 onClick={() => submitLogin("examiner@errordetective.edu", "Examiner@123")}
-                className="rounded-lg bg-[#17232D] hover:bg-[#22313D] px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+                className="rounded-lg bg-[#17232D] hover:bg-[#22313D] disabled:opacity-60 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
               >
                 Demo Examiner
               </button>

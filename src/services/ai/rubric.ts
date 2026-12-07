@@ -29,10 +29,12 @@ export function answerHasUnit(expectedAnswer: string): boolean {
     !/\d\s*%$/.test(expectedAnswer.trim());
 }
 
-/** Distribute `total` marks over weights in quarter-mark steps, with the remainder on the last item. */
+/** Distribute `total` marks over weights in quarter-mark steps, always summing strictly to `total`. */
 export function distributeMarks(total: number, weights: number[]): number[] {
+  if (weights.length === 0) return [];
   const sum = weights.reduce((a, b) => a + b, 0) || 1;
-  const out = weights.map((w) => Math.max(0.25, QUARTER((total * w) / sum)));
+  const minFloor = total >= weights.length * 0.25 ? 0.25 : 0;
+  const out = weights.map((w) => Math.max(minFloor, QUARTER((total * w) / sum)));
   // Correct rounding drift one quarter-mark at a time, always on the largest criterion that can move.
   let guard = 1000;
   while (guard-- > 0) {
@@ -41,11 +43,17 @@ export function distributeMarks(total: number, weights: number[]): number[] {
     const step = drift > 0 ? 0.25 : -0.25;
     let idx = -1;
     for (let i = 0; i < out.length; i++) {
-      if (step < 0 && out[i] - 0.25 < 0.25) continue;
+      if (step < 0 && out[i] - 0.25 < minFloor) continue;
       if (idx === -1 || out[i] > out[idx]) idx = i;
     }
     if (idx === -1) break;
-    out[idx] = QUARTER(out[idx] + step);
+    out[idx] = Math.max(0, QUARTER(out[idx] + step));
+  }
+  // Absorb sub-quarter remainder if `total` is not a multiple of 0.25 (e.g. 0.1).
+  const residual = Number((total - out.reduce((a, b) => a + b, 0)).toFixed(4));
+  if (Math.abs(residual) > 1e-9) {
+    const maxIdx = weights.reduce((best, w, i) => (w > weights[best] ? i : best), 0);
+    out[maxIdx] = Math.max(0, Number((out[maxIdx] + residual).toFixed(4)));
   }
   return out;
 }

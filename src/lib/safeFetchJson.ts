@@ -2,7 +2,7 @@
  * Safely parses JSON from an API response, converting non-JSON gateway/timeout
  * responses (e.g., Vercel 504 or 413) into clear error messages.
  */
-export async function readApiJson<T extends { error?: string }>(
+export async function readApiJson<T = { error?: string }>(
   res: Response,
   fallbackError: string
 ): Promise<T> {

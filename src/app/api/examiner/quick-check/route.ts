@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { saveUploadedFile } from "@/lib/storage";
+import { checkingModeSchema } from "@/lib/validation";
 import { buildDefaultRubric } from "@/services/ai/rubric";
 import { evaluateAnswerSheetById } from "@/services/evaluation/evaluateSheet";
 import type { CheckingMode } from "@/types";
@@ -15,9 +16,17 @@ export async function POST(req: NextRequest) {
 
     const files = formData.getAll("files").filter((f): f is File => f instanceof File);
     const totalMarks = Number(formData.get("totalMarks") ?? 10);
-    const questionCount = Math.max(1, Math.min(50, Number(formData.get("questionCount") ?? 1)));
-    const topic = String(formData.get("topic") ?? "").trim() || "General";
-    const checkingMode = (String(formData.get("checkingMode") ?? "BALANCED") as CheckingMode);
+    const rawCount = Number(formData.get("questionCount") ?? 1);
+    const questionCount = Number.isInteger(rawCount) ? Math.max(1, Math.min(50, rawCount)) : 0;
+    const topic = String(formData.get("topic") ?? "").trim().slice(0, 100) || "General";
+    const parsedMode = checkingModeSchema.safeParse(String(formData.get("checkingMode") ?? "BALANCED"));
+    if (!parsedMode.success) {
+      return NextResponse.json({ error: "Invalid checkingMode" }, { status: 400 });
+    }
+    const checkingMode: CheckingMode = parsedMode.data;
+    if (questionCount < 1) {
+      return NextResponse.json({ error: "questionCount must be an integer between 1 and 50." }, { status: 400 });
+    }
 
     let questionMarks: number[] = [];
     try {
@@ -156,6 +165,10 @@ export async function POST(req: NextRequest) {
     if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error("Quick check error:", err);
-    return NextResponse.json({ error: msg || "Quick check failed" }, { status: 400 });
+    const safeMsg =
+      msg.includes("File size") || msg.includes("allowed") || msg.includes("File contents")
+        ? msg
+        : "Quick check failed";
+    return NextResponse.json({ error: safeMsg }, { status: 400 });
   }
 }

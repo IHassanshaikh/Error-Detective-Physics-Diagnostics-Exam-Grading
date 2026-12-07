@@ -15,7 +15,10 @@ export default function ExaminerQuickCheckPage() {
   const [extractingQuestions, setExtractingQuestions] = useState(false);
 
   const [totalMarks, setTotalMarks] = useState(40);
+  const [totalMarksInput, setTotalMarksInput] = useState("40");
+  const [totalMarksTouched, setTotalMarksTouched] = useState(false);
   const [questionCount, setQuestionCount] = useState(4);
+  const [questionCountInput, setQuestionCountInput] = useState("4");
   const [topic, setTopic] = useState("");
   const [checkingMode, setCheckingMode] = useState<"STRICT" | "BALANCED" | "LENIENT">("BALANCED");
 
@@ -42,12 +45,13 @@ export default function ExaminerQuickCheckPage() {
     const clamped = Math.max(1, Math.min(25, count));
     const each = String(Math.round((total / clamped) * 4) / 4);
     setQuestionCount(clamped);
-    setQuestionTexts(Array.from({ length: clamped }, (_, i) => questionTexts[i] ?? ""));
-    setQuestionMarks(Array.from({ length: clamped }, (_, i) => questionMarks[i] ?? each));
-    setMarksExtractedFlags(Array.from({ length: clamped }, (_, i) => marksExtractedFlags[i] ?? false));
-    setMarksMissingFlags(Array.from({ length: clamped }, (_, i) => marksMissingFlags[i] ?? false));
-    setExpectedFormulas(Array.from({ length: clamped }, (_, i) => expectedFormulas[i] ?? ""));
-    setOptionalAnswers(Array.from({ length: clamped }, (_, i) => optionalAnswers[i] ?? ""));
+    setQuestionCountInput(String(clamped));
+    setQuestionTexts((prev) => Array.from({ length: clamped }, (_, i) => prev[i] ?? ""));
+    setQuestionMarks((prev) => Array.from({ length: clamped }, (_, i) => prev[i] ?? each));
+    setMarksExtractedFlags((prev) => Array.from({ length: clamped }, (_, i) => prev[i] ?? false));
+    setMarksMissingFlags((prev) => Array.from({ length: clamped }, (_, i) => prev[i] ?? false));
+    setExpectedFormulas((prev) => Array.from({ length: clamped }, (_, i) => prev[i] ?? ""));
+    setOptionalAnswers((prev) => Array.from({ length: clamped }, (_, i) => prev[i] ?? ""));
   }
 
   function distributeEvenly() {
@@ -97,6 +101,7 @@ export default function ExaminerQuickCheckPage() {
 
       if (qs.length > 0) {
         setQuestionCount(qs.length);
+        setQuestionCountInput(String(qs.length));
         setQuestionTexts(qs.map((q) => q.questionText));
         setQuestionMarks(
           qs.map((q) => (q.maximumMarks !== null ? String(q.maximumMarks) : ""))
@@ -113,10 +118,14 @@ export default function ExaminerQuickCheckPage() {
         }
 
         const sumExtracted = qs.reduce((acc, q) => acc + (q.maximumMarks ?? 0), 0);
-        if (data.detectedTotalMarks) {
-          setTotalMarks(data.detectedTotalMarks);
-        } else if (sumExtracted > 0 && qs.every((q) => q.maximumMarks !== null)) {
-          setTotalMarks(sumExtracted);
+        if (!totalMarksTouched) {
+          if (data.detectedTotalMarks) {
+            setTotalMarks(data.detectedTotalMarks);
+            setTotalMarksInput(String(data.detectedTotalMarks));
+          } else if (sumExtracted > 0 && qs.every((q) => q.maximumMarks !== null)) {
+            setTotalMarks(sumExtracted);
+            setTotalMarksInput(String(sumExtracted));
+          }
         }
       }
     } catch {
@@ -141,10 +150,15 @@ export default function ExaminerQuickCheckPage() {
     setBusy(true);
     const numericMarks = questionMarks.map((m) => Number(m));
     const computedTotal = numericMarks.reduce((a, b) => a + b, 0);
+    const effectiveTotal = totalMarksTouched
+      ? totalMarks
+      : computedTotal > 0
+      ? computedTotal
+      : totalMarks;
 
     try {
       const form = new FormData();
-      form.append("totalMarks", String(computedTotal > 0 ? computedTotal : totalMarks));
+      form.append("totalMarks", String(effectiveTotal));
       form.append("questionCount", String(questionCount));
       form.append("topic", topic);
       form.append("checkingMode", checkingMode);
@@ -208,7 +222,7 @@ export default function ExaminerQuickCheckPage() {
               </span>
             </div>
 
-            <label className="flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-[#CBD5E1] hover:border-[#1E293B] bg-white px-4 py-3.5 text-xs font-semibold text-[#17212B] cursor-pointer">
+            <label className="flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-[#CBD5E1] hover:border-[#1E293B] bg-white px-4 py-3.5 text-xs font-semibold text-[#17212B] cursor-pointer focus-within:ring-2 focus-within:ring-[#1E293B]">
               <Sparkles className="h-4 w-4 text-[#1E293B]" />
               {extractingQuestions
                 ? "Extracting questions & marks..."
@@ -218,7 +232,7 @@ export default function ExaminerQuickCheckPage() {
               <input
                 type="file"
                 accept=".jpg,.jpeg,.png,.pdf,.doc,.docx"
-                className="hidden"
+                className="sr-only"
                 disabled={extractingQuestions}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -230,10 +244,10 @@ export default function ExaminerQuickCheckPage() {
 
           {/* Answer Sheet Upload */}
           <div>
-            <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+            <label htmlFor="qc-answer-sheets" className="block text-xs font-semibold text-[#17212B] mb-1.5">
               Upload Student Answer Sheet(s) — PDF, DOC/DOCX, or Picture (JPG, PNG)
             </label>
-            <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#E4E8ED] hover:border-[#1E293B] bg-[#F7F8FA] p-7 cursor-pointer transition-colors">
+            <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#E4E8ED] hover:border-[#1E293B] bg-[#F7F8FA] p-7 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-[#1E293B]">
               <Upload className="h-6 w-6 text-[#1E293B] mb-2" />
               <span className="text-sm font-semibold text-[#17212B]">
                 {files.length > 0
@@ -246,10 +260,11 @@ export default function ExaminerQuickCheckPage() {
                 </span>
               )}
               <input
+                id="qc-answer-sheets"
                 type="file"
                 multiple
                 accept=".jpg,.jpeg,.png,.pdf,.doc,.docx"
-                className="hidden"
+                className="sr-only"
                 onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
               />
             </label>
@@ -258,39 +273,65 @@ export default function ExaminerQuickCheckPage() {
           {/* Core Quick Check Config */}
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="qc-total-marks" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Total Marks
               </label>
               <input
+                id="qc-total-marks"
                 type="number"
-                min={1}
+                min={0.25}
+                step="0.25"
                 required
-                value={totalMarks}
-                onChange={(e) => setTotalMarks(Number(e.target.value))}
+                value={totalMarksInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setTotalMarksInput(raw);
+                  setTotalMarksTouched(true);
+                  const n = Number(raw);
+                  if (Number.isFinite(n) && n > 0) {
+                    setTotalMarks(n);
+                  }
+                }}
+                onBlur={() => {
+                  const n = Number(totalMarksInput);
+                  if (!Number.isFinite(n) || n <= 0) {
+                    setTotalMarksInput(String(totalMarks));
+                  }
+                }}
                 className="w-full rounded-lg border border-[#E4E8ED] px-3 py-2 text-sm font-mono-tech"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="qc-question-count" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 How Many Questions
               </label>
               <input
+                id="qc-question-count"
                 type="number"
                 min={1}
                 max={25}
                 required
-                value={questionCount}
-                onChange={(e) => syncQuestionArrays(Number(e.target.value), totalMarks)}
+                value={questionCountInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setQuestionCountInput(raw);
+                  const parsed = parseInt(raw, 10);
+                  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 25) {
+                    syncQuestionArrays(parsed, totalMarks);
+                  }
+                }}
+                onBlur={() => setQuestionCountInput(String(questionCount))}
                 className="w-full rounded-lg border border-[#E4E8ED] px-3 py-2 text-sm font-mono-tech"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="qc-topic" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Topic Name <span className="text-[#697586] font-normal">(Optional)</span>
               </label>
               <input
+                id="qc-topic"
                 type="text"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
@@ -300,10 +341,11 @@ export default function ExaminerQuickCheckPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="qc-checking-mode" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Checking Mode
               </label>
               <select
+                id="qc-checking-mode"
                 value={checkingMode}
                 onChange={(e) => setCheckingMode(e.target.value as "STRICT" | "BALANCED" | "LENIENT")}
                 className="w-full rounded-lg border border-[#E4E8ED] px-3 py-2 text-sm bg-white"
@@ -348,36 +390,45 @@ export default function ExaminerQuickCheckPage() {
                     )}
                   </div>
 
-                  {questionTexts[idx] && (
+                  <div>
+                    <label htmlFor={`qc-qtext-${idx}`} className="sr-only">
+                      Question {idx + 1} statement
+                    </label>
                     <input
+                      id={`qc-qtext-${idx}`}
                       type="text"
-                      value={questionTexts[idx]}
-                      onChange={(e) => {
-                        const copy = [...questionTexts];
-                        copy[idx] = e.target.value;
-                        setQuestionTexts(copy);
-                      }}
-                      placeholder="Extracted question text"
+                      value={questionTexts[idx] ?? ""}
+                      onChange={(e) =>
+                        setQuestionTexts((prev) =>
+                          prev.map((val, i) => (i === idx ? e.target.value : val))
+                        )
+                      }
+                      placeholder="Optional question statement (extracted automatically if uploaded)"
                       className="w-full rounded-lg border border-[#E4E8ED] bg-white px-3 py-1.5 text-xs"
                     />
-                  )}
+                  </div>
 
-                  <div className="grid sm:grid-cols-12 gap-3 items-center">
-                    <div className="sm:col-span-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                    <div className="sm:col-span-3">
+                      <label htmlFor={`qc-qmarks-${idx}`} className="sr-only">
+                        Question {idx + 1} marks
+                      </label>
                       <input
+                        id={`qc-qmarks-${idx}`}
                         type="number"
-                        min={0.5}
-                        step="0.5"
+                        min={0.25}
+                        step="0.25"
                         required
                         value={questionMarks[idx] ?? ""}
                         onChange={(e) => {
-                          const copy = [...questionMarks];
-                          copy[idx] = e.target.value;
-                          setQuestionMarks(copy);
-                          if (Number(e.target.value) > 0) {
-                            const mCopy = [...marksMissingFlags];
-                            mCopy[idx] = false;
-                            setMarksMissingFlags(mCopy);
+                          const val = e.target.value;
+                          setQuestionMarks((prev) =>
+                            prev.map((item, i) => (i === idx ? val : item))
+                          );
+                          if (Number(val) > 0) {
+                            setMarksMissingFlags((prev) =>
+                              prev.map((flag, i) => (i === idx ? false : flag))
+                            );
                           }
                         }}
                         placeholder="Enter marks *"
@@ -388,15 +439,36 @@ export default function ExaminerQuickCheckPage() {
                         }`}
                       />
                     </div>
-                    <div className="sm:col-span-8">
+                    <div className="sm:col-span-4">
+                      <label htmlFor={`qc-qformula-${idx}`} className="sr-only">
+                        Question {idx + 1} expected formula
+                      </label>
                       <input
+                        id={`qc-qformula-${idx}`}
+                        type="text"
+                        value={expectedFormulas[idx] ?? ""}
+                        onChange={(e) =>
+                          setExpectedFormulas((prev) =>
+                            prev.map((item, i) => (i === idx ? e.target.value : item))
+                          )
+                        }
+                        placeholder="Optional formula (e.g., F = m*a)"
+                        className="w-full rounded-lg border border-[#E4E8ED] bg-white px-3 py-1.5 text-xs font-mono-tech"
+                      />
+                    </div>
+                    <div className="sm:col-span-5">
+                      <label htmlFor={`qc-qans-${idx}`} className="sr-only">
+                        Question {idx + 1} expected answer
+                      </label>
+                      <input
+                        id={`qc-qans-${idx}`}
                         type="text"
                         value={optionalAnswers[idx] ?? ""}
-                        onChange={(e) => {
-                          const copy = [...optionalAnswers];
-                          copy[idx] = e.target.value;
-                          setOptionalAnswers(copy);
-                        }}
+                        onChange={(e) =>
+                          setOptionalAnswers((prev) =>
+                            prev.map((item, i) => (i === idx ? e.target.value : item))
+                          )
+                        }
                         placeholder="Optional expected answer (e.g., 5 m/s^2)"
                         className="w-full rounded-lg border border-[#E4E8ED] bg-white px-3 py-1.5 text-xs"
                       />

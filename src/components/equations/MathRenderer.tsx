@@ -20,6 +20,8 @@ export function MathRenderer({
         displayMode,
         throwOnError: false,
         strict: false,
+        maxSize: 20,
+        maxExpand: 1000,
       });
     } catch {
       return null;
@@ -27,12 +29,16 @@ export function MathRenderer({
   }, [latex, displayMode]);
 
   if (!html) {
-    return <code className={`font-mono-tech text-sm ${className}`}>{latex}</code>;
+    return (
+      <code className={`font-mono-tech text-sm break-all ${className}`}>
+        {latex}
+      </code>
+    );
   }
 
   return (
     <span
-      className={className}
+      className={`max-w-full overflow-x-auto align-middle ${displayMode ? "block" : "inline-block"} ${className}`}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

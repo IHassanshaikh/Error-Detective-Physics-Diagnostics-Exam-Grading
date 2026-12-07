@@ -1,22 +1,37 @@
 import { z } from "zod";
 
+export async function parseJsonBody<T = unknown>(
+  req: Request
+): Promise<{ ok: true; data: T } | { ok: false }> {
+  try {
+    const data = (await req.json()) as T;
+    if (data === null || typeof data !== "object") {
+      return { ok: false };
+    }
+    return { ok: true, data };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export const registerSchema = z.object({
-  name: z.string().min(2, "Name must be at least 2 characters").max(100),
-  email: z.string().email("Invalid email address").toLowerCase(),
+  name: z.string().trim().min(2, "Name must be at least 2 characters").max(100),
+  email: z.string().trim().email("Invalid email address").toLowerCase(),
   password: z.string().min(8, "Password must be at least 8 characters").max(128),
   role: z.enum(["STUDENT", "EXAMINER"]),
-  rollNumber: z.string().max(40).optional(),
-  gradeLevel: z.string().max(40).optional(),
-  department: z.string().max(80).optional(),
-  institution: z.string().max(120).optional(),
+  rollNumber: z.string().trim().max(40).optional(),
+  gradeLevel: z.string().trim().max(40).optional(),
+  department: z.string().trim().max(80).optional(),
+  institution: z.string().trim().max(120).optional(),
 });
 
 export const loginSchema = z.object({
-  email: z.string().email("Invalid email address").toLowerCase(),
-  password: z.string().min(1, "Password is required"),
+  email: z.string().trim().email("Invalid email address").toLowerCase(),
+  password: z.string().min(1, "Password is required").max(128),
 });
 
 export const checkingModeSchema = z.enum(["STRICT", "BALANCED", "LENIENT"]);
+export const examStatusSchema = z.enum(["DRAFT", "ACTIVE", "COMPLETED"]);
 
 export const errorCategorySchema = z.enum([
   "SIGN_ERROR",
@@ -29,10 +44,10 @@ export const errorCategorySchema = z.enum([
 ]);
 
 export const boundingBoxSchema = z.object({
-  x: z.coerce.number().transform((v) => Math.min(100, Math.max(0, v > 100 ? v / 10 : v))),
-  y: z.coerce.number().transform((v) => Math.min(100, Math.max(0, v > 100 ? v / 10 : v))),
-  width: z.coerce.number().transform((v) => Math.min(100, Math.max(0, v > 100 ? v / 10 : v))),
-  height: z.coerce.number().transform((v) => Math.min(100, Math.max(0, v > 100 ? v / 10 : v))),
+  x: z.coerce.number().transform((v) => Math.min(100, Math.max(0, v > 120 ? v / 10 : v))),
+  y: z.coerce.number().transform((v) => Math.min(100, Math.max(0, v > 120 ? v / 10 : v))),
+  width: z.coerce.number().transform((v) => Math.min(100, Math.max(0, v > 120 ? v / 10 : v))),
+  height: z.coerce.number().transform((v) => Math.min(100, Math.max(0, v > 120 ? v / 10 : v))),
 });
 
 const STEP_TYPE_VALUES = new Set([
@@ -102,7 +117,7 @@ const ERROR_CAT_VALUES = new Set([
 ]);
 
 function normalizeErrorCategory(val: unknown) {
-  const s = String(val ?? "").toUpperCase();
+  const s = String(val ?? "").trim().toUpperCase();
   if (ERROR_CAT_VALUES.has(s)) {
     return s as
       | "SIGN_ERROR"
@@ -122,13 +137,20 @@ function normalizeErrorCategory(val: unknown) {
   return "CALCULATION_ERROR" as const;
 }
 
+function normalizeNullableCategory(val: string | null | undefined) {
+  if (!val) return null;
+  const trimmed = val.trim().toLowerCase();
+  if (!trimmed || trimmed === "none" || trimmed === "null" || trimmed === "n/a") return null;
+  return normalizeErrorCategory(val);
+}
+
 export const aiAnalysisOutputSchema = z.object({
   first_error_step: z.coerce.number().int().positive().nullable().default(null),
   primary_error_category: z
     .string()
     .nullable()
     .optional()
-    .transform((v) => (v ? normalizeErrorCategory(v) : null)),
+    .transform((v) => normalizeNullableCategory(v)),
   steps: z.array(
     z.object({
       step: z.coerce.number().int().positive(),
@@ -171,52 +193,119 @@ export const aiAnalysisOutputSchema = z.object({
 });
 
 export const createExamSchema = z.object({
-  title: z.string().min(3).max(150),
-  subject: z.string().min(2).max(100).default("General"),
-  batch: z.string().max(60).optional(),
-  description: z.string().max(1000).optional(),
-  examDate: z.string().optional(),
-  totalMarks: z.number().positive().max(1000),
+  title: z.string().trim().min(3, "Title must be at least 3 characters").max(150),
+  subject: z.string().trim().min(2, "Subject must be at least 2 characters").max(100).default("General"),
+  batch: z.string().trim().max(60).optional(),
+  description: z.string().trim().max(1000).optional(),
+  examDate: z
+    .string()
+    .optional()
+    .refine((v) => !v || !Number.isNaN(Date.parse(v)), "Invalid exam date"),
+  totalMarks: z.number().finite().positive().max(1000),
   checkingMode: checkingModeSchema.default("BALANCED"),
   negativeMarking: z.boolean().default(false),
-  negativeMarkFraction: z.number().min(0).max(1).default(0.25),
-  roundingTolerance: z.number().min(0).max(0.2).default(0.02),
+  negativeMarkFraction: z.number().finite().min(0).max(1).default(0.25),
+  roundingTolerance: z.number().finite().min(0).max(0.2).default(0.02),
+});
+
+export const updateExamSchema = z.object({
+  title: z.string().trim().min(3).max(150).optional(),
+  subject: z.string().trim().min(2).max(100).optional(),
+  batch: z.string().trim().max(60).nullable().optional(),
+  description: z.string().trim().max(1000).nullable().optional(),
+  totalMarks: z.number().finite().positive().max(1000).optional(),
+  checkingMode: checkingModeSchema.optional(),
+  status: examStatusSchema.optional(),
+  negativeMarking: z.boolean().optional(),
+  negativeMarkFraction: z.number().finite().min(0).max(1).optional(),
+  roundingTolerance: z.number().finite().min(0).max(0.2).optional(),
 });
 
 export const createQuestionSchema = z.object({
   examId: z.string().min(1),
-  questionNumber: z.number().int().positive(),
-  questionText: z.string().min(5),
-  maximumMarks: z.number().positive(),
-  expectedAnswer: z.string().default(""),
-  expectedFormula: z.string().default(""),
-  expectedSteps: z.array(z.string()).default([]),
-  alternativeMethods: z.array(z.string()).default([]),
-  topic: z.string().default("General"),
+  questionNumber: z.number().int().positive().max(500),
+  questionText: z.string().trim().min(5, "Question text must be at least 5 characters").max(4000),
+  maximumMarks: z.number().finite().positive().max(1000),
+  expectedAnswer: z.string().trim().max(2000).default(""),
+  expectedFormula: z.string().trim().max(2000).default(""),
+  expectedSteps: z.array(z.string().max(1000)).default([]),
+  alternativeMethods: z.array(z.string().max(1000)).default([]),
+  topic: z.string().trim().max(100).default("General"),
   difficulty: z.enum(["EASY", "MEDIUM", "HARD"]).default("MEDIUM"),
   rubrics: z
     .array(
       z.object({
-        criterionName: z.string().min(1),
-        description: z.string().min(1),
-        maximumMarks: z.number().positive(),
-        expectedEvidence: z.string().min(1),
+        criterionName: z.string().trim().min(1).max(100),
+        description: z.string().trim().min(1).max(500),
+        maximumMarks: z.number().finite().positive().max(1000),
+        expectedEvidence: z.string().trim().min(1).max(500),
       })
     )
     .optional(),
 });
 
+export const updateQuestionSchema = z.object({
+  questionId: z.string().min(1),
+  questionNumber: z.number().int().positive().max(500).optional(),
+  questionText: z.string().trim().min(5).max(4000).optional(),
+  maximumMarks: z.number().finite().positive().max(1000).optional(),
+  expectedAnswer: z.string().trim().max(2000).optional(),
+  expectedFormula: z.string().trim().max(2000).optional(),
+  topic: z.string().trim().max(100).optional(),
+  difficulty: z.enum(["EASY", "MEDIUM", "HARD"]).optional(),
+});
+
+export const batchQuestionsSchema = z.object({
+  examId: z.string().min(1),
+  questions: z
+    .array(
+      z.object({
+        questionNumber: z.coerce.number().int().positive().max(500),
+        questionText: z.string().trim().min(5).max(4000),
+        maximumMarks: z.coerce.number().finite().positive().max(1000),
+        expectedAnswer: z.string().trim().max(2000).default(""),
+        expectedFormula: z.string().trim().max(2000).default(""),
+        topic: z.string().trim().max(100).default("General"),
+        difficulty: z.enum(["EASY", "MEDIUM", "HARD"]).default("MEDIUM"),
+      })
+    )
+    .min(1)
+    .max(100),
+});
+
+export const pageMappingSchema = z.object({
+  questionAnswerId: z.string().min(1),
+  pageNumber: z.coerce.number().int().positive().max(500),
+});
+
 export const approveEvaluationSchema = z.object({
   evaluationId: z.string().min(1),
-  adjustedMarks: z.number().finite().min(0).optional(),
-  comment: z.string().max(1000).optional(),
+  adjustedMarks: z.number().finite().optional(),
+  comment: z.string().trim().max(1000).optional(),
   approve: z.boolean().default(true),
 });
 
+export const reanalyzeSubmissionSchema = z.object({
+  steps: z.array(extractedStepSchema).min(1).optional(),
+  checkingMode: checkingModeSchema.optional(),
+  expectedFormula: z.string().trim().max(2000).optional(),
+  expectedAnswer: z.string().trim().max(2000).optional(),
+});
+
+export const settingsUpdateSchema = z.object({
+  preferredMode: checkingModeSchema.optional(),
+  targetSubject: z.string().trim().min(2).max(100).optional(),
+  rollNumber: z.string().trim().max(40).nullable().optional(),
+  gradeLevel: z.string().trim().max(40).nullable().optional(),
+  defaultMode: checkingModeSchema.optional(),
+  department: z.string().trim().max(80).nullable().optional(),
+  institution: z.string().trim().max(120).nullable().optional(),
+});
+
 export const extractedQuestionItemSchema = z.object({
-  questionNumber: z.number().int().positive(),
+  questionNumber: z.coerce.number().int().positive(),
   questionText: z.string().min(1),
-  maximumMarks: z.number().positive().nullable(),
+  maximumMarks: z.number().positive().nullish().transform((v) => v ?? null),
   marksFoundInSheet: z.boolean().default(false),
   expectedFormula: z.string().default(""),
   expectedAnswer: z.string().default(""),
@@ -225,5 +314,5 @@ export const extractedQuestionItemSchema = z.object({
 
 export const extractedQuestionPaperSchema = z.object({
   questions: z.array(extractedQuestionItemSchema).min(1),
-  detectedTotalMarks: z.number().positive().nullable().default(null),
+  detectedTotalMarks: z.number().positive().nullish().transform((v) => v ?? null),
 });

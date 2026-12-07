@@ -114,7 +114,7 @@ export async function seedDatabase(prisma: PrismaClient): Promise<void> {
           difficulty: "MEDIUM",
           title: "Incline Plane with Kinetic Friction",
           questionText:
-            "A 5 kg block slides down a 30° frictionless-free incline with kinetic friction f_k = 4 N opposing motion. Find its acceleration.",
+            "A 5 kg block slides down a 30° rough incline with kinetic friction f_k = 4 N opposing motion. Find its acceleration.",
           expectedFormula: "F_net = m*g*sin(theta) - f_k",
           expectedAnswer: "4.1 m/s^2",
           hint: "Draw a Free-Body Diagram first. Since the block slides down, friction points UP the incline (negative relative to motion).",

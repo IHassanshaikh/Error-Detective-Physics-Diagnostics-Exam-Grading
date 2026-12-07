@@ -4,7 +4,7 @@ import path from "path";
 import crypto from "crypto";
 import { countPdfPages } from "./pdf";
 
-const STORAGE_ROOT =
+export const STORAGE_ROOT =
   process.env.VERCEL === "1"
     ? path.join(os.tmpdir(), "error-detective-storage")
     : path.resolve(process.cwd(), "storage");
@@ -110,4 +110,9 @@ export function resolveStoragePath(relativePath: string): string {
     throw new Error("Invalid storage path.");
   }
   return resolved;
+}
+
+export function getCanonicalRelativeStoragePath(relativePath: string): string {
+  const resolved = resolveStoragePath(relativePath);
+  return path.relative(STORAGE_ROOT, resolved).replace(/\\/g, "/");
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { ERROR_CATEGORY_LABELS, type ErrorCategory } from "@/types";
+import { aggregateMistakeProfiles } from "@/lib/mistakeAggregation";
 
 export async function GET() {
   try {
@@ -10,7 +10,6 @@ export async function GET() {
 
     const profiles = await prisma.mistakeProfile.findMany({
       where: { studentId },
-      orderBy: { errorCount: "desc" },
     });
 
     const submissions = await prisma.studentSubmission.findMany({
@@ -19,14 +18,11 @@ export async function GET() {
       orderBy: { createdAt: "asc" },
     });
 
-    const totalErrors = profiles.reduce((acc, p) => acc + p.errorCount, 0);
+    const aggregated = aggregateMistakeProfiles(profiles);
+    const totalErrors = aggregated.reduce((acc, p) => acc + p.errorCount, 0);
 
-    const distribution = profiles.map((p) => ({
-      category: p.errorCategory,
-      label: ERROR_CATEGORY_LABELS[p.errorCategory as ErrorCategory] ?? p.errorCategory,
-      errorCount: p.errorCount,
-      opportunities: p.opportunities,
-      errorRate: p.opportunities > 0 ? Math.round((p.errorCount / p.opportunities) * 100) : 0,
+    const distribution = aggregated.map((p) => ({
+      ...p,
       shareOfErrors: totalErrors > 0 ? Math.round((p.errorCount / totalErrors) * 100) : 0,
     }));
 

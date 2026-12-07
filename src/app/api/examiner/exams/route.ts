@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { createExamSchema } from "@/lib/validation";
+import { createExamSchema, parseJsonBody } from "@/lib/validation";
 
 export async function GET() {
   try {
@@ -30,8 +30,11 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const session = await requireAuth("EXAMINER");
-    const body = await req.json();
-    const parsed = createExamSchema.safeParse(body);
+    const raw = await parseJsonBody(req);
+    if (!raw.ok) {
+      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+    }
+    const parsed = createExamSchema.safeParse(raw.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Validation failed", details: parsed.error.flatten() },

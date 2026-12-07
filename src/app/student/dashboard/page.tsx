@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/ui/AppShell";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { readApiJson } from "@/lib/safeFetchJson";
 import { Upload, ArrowRight, Dna, BookOpen } from "lucide-react";
 
 interface StudentDashboardData {
@@ -46,7 +47,7 @@ export default function StudentDashboardPage() {
 
   useEffect(() => {
     fetch("/api/student/dashboard")
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? readApiJson<StudentDashboardData>(r, "Failed to load dashboard") : null))
       .then((d) => {
         setData(d);
         setLoading(false);
@@ -64,7 +65,7 @@ export default function StudentDashboardPage() {
           href="/student/check"
           className="inline-flex items-center gap-2 rounded-lg bg-[#1E293B] hover:bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white"
         >
-          <Upload className="h-4 w-4" />
+          <Upload className="h-4 w-4" aria-hidden="true" />
           Check Solution
         </Link>
       }
@@ -114,70 +115,72 @@ export default function StudentDashboardPage() {
 
           <div className="grid lg:grid-cols-12 gap-6">
             {/* Recent Submissions */}
-            <div className="lg:col-span-7 bg-white rounded-xl border border-[#E4E8ED] overflow-hidden">
+            <div className="lg:col-span-7 bg-white rounded-xl border border-[#E4E8ED] overflow-hidden min-w-0">
               <div className="px-6 py-4 border-b border-[#E4E8ED] flex items-center justify-between">
                 <h2 className="text-sm font-bold text-[#17212B]">Recent Submissions</h2>
                 <Link
                   href="/student/history"
                   className="text-xs font-semibold text-[#1E293B] hover:underline flex items-center gap-1"
                 >
-                  History <ArrowRight className="h-3.5 w-3.5" />
+                  History <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </div>
-              <table className="w-full text-sm">
-                <thead className="bg-[#F7F8FA] text-[#697586] text-xs">
-                  <tr>
-                    <th className="text-left font-semibold px-6 py-3">Topic</th>
-                    <th className="text-left font-semibold px-4 py-3">Mode</th>
-                    <th className="text-left font-semibold px-4 py-3">Primary Error</th>
-                    <th className="text-right font-semibold px-4 py-3">Score</th>
-                    <th className="text-right font-semibold px-6 py-3">Analysis</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4E8ED]">
-                  {data.recentSubmissions.map((s) => (
-                    <tr key={s.id} className="hover:bg-[#F7F8FA]/60">
-                      <td className="px-6 py-3.5 font-semibold text-[#17212B]">{s.topic}</td>
-                      <td className="px-4 py-3.5">
-                        <StatusBadge variant="dark">{s.checkingMode}</StatusBadge>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        {s.primaryError ? (
-                          <StatusBadge variant="error">{s.primaryError}</StatusBadge>
-                        ) : (
-                          <StatusBadge variant="success">Verified</StatusBadge>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono-tech">
-                        {s.awardedMarks !== null ? `${s.awardedMarks}/${s.maximumMarks}` : "—"}
-                      </td>
-                      <td className="px-6 py-3.5 text-right">
-                        <Link
-                          href={`/student/analysis/${s.id}`}
-                          className="text-xs font-semibold text-[#1E293B] hover:underline"
-                        >
-                          Inspect
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                  {data.recentSubmissions.length === 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-[#F7F8FA] text-[#697586] text-xs">
                     <tr>
-                      <td colSpan={5} className="px-6 py-8 text-center text-xs text-[#697586]">
-                        No solutions checked yet. Click &ldquo;Check Solution&rdquo; to upload your first working.
-                      </td>
+                      <th className="text-left font-semibold px-6 py-3">Topic</th>
+                      <th className="text-left font-semibold px-4 py-3">Mode</th>
+                      <th className="text-left font-semibold px-4 py-3">Primary Error</th>
+                      <th className="text-right font-semibold px-4 py-3">Score</th>
+                      <th className="text-right font-semibold px-6 py-3">Analysis</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4E8ED]">
+                    {data.recentSubmissions.map((s) => (
+                      <tr key={s.id} className="hover:bg-[#F7F8FA]/60">
+                        <td className="px-6 py-3.5 font-semibold text-[#17212B]">{s.topic}</td>
+                        <td className="px-4 py-3.5">
+                          <StatusBadge variant="dark">{s.checkingMode}</StatusBadge>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {s.primaryError ? (
+                            <StatusBadge variant="error">{s.primaryError}</StatusBadge>
+                          ) : (
+                            <StatusBadge variant="success">Verified</StatusBadge>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono-tech">
+                          {s.awardedMarks !== null ? `${s.awardedMarks}/${s.maximumMarks}` : "—"}
+                        </td>
+                        <td className="px-6 py-3.5 text-right">
+                          <Link
+                            href={`/student/analysis/${s.id}`}
+                            className="text-xs font-semibold text-[#1E293B] hover:underline"
+                          >
+                            Inspect
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                    {data.recentSubmissions.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-6 py-8 text-center text-xs text-[#697586]">
+                          No solutions checked yet. Click &ldquo;Check Solution&rdquo; to upload your first working.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             {/* Mistake DNA & Recommended Practice */}
-            <div className="lg:col-span-5 space-y-6">
+            <div className="lg:col-span-5 space-y-6 min-w-0">
               <div className="bg-[#17232D] text-[#E4E8ED] rounded-xl border border-[#22313D] p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Dna className="h-4 w-4 text-[#5ED3DF]" />
+                    <Dna className="h-4 w-4 text-[#5ED3DF]" aria-hidden="true" />
                     <h2 className="text-sm font-bold text-white">Mistake DNA Snapshot</h2>
                   </div>
                   <Link href="/student/mistake-profile" className="text-xs text-[#5ED3DF] hover:underline">
@@ -192,14 +195,14 @@ export default function StudentDashboardPage() {
                   <div className="space-y-2.5">
                     {data.mistakeProfiles.slice(0, 4).map((m) => (
                       <div key={m.category} className="space-y-1">
-                        <div className="flex justify-between text-xs">
-                          <span>{m.label}</span>
-                          <span className="font-mono-tech text-[#5ED3DF]">
+                        <div className="flex justify-between text-xs gap-2">
+                          <span className="truncate">{m.label}</span>
+                          <span className="font-mono-tech text-[#5ED3DF] shrink-0">
                             {m.errorRate}% ({m.errorCount}/{m.opportunities})
                           </span>
                         </div>
                         <div className="h-1.5 bg-[#22313D] rounded-full overflow-hidden">
-                          <div className="h-full bg-[#1E293B]" style={{ width: `${m.errorRate}%` }} />
+                          <div className="h-full bg-[#5ED3DF]" style={{ width: `${m.errorRate}%` }} />
                         </div>
                       </div>
                     ))}
@@ -210,7 +213,7 @@ export default function StudentDashboardPage() {
               <div className="bg-white rounded-xl border border-[#E4E8ED] p-6 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <BookOpen className="h-4 w-4 text-[#1E293B]" />
+                    <BookOpen className="h-4 w-4 text-[#1E293B]" aria-hidden="true" />
                     <h2 className="text-sm font-bold text-[#17212B]">Recommended Practice</h2>
                   </div>
                   <Link href="/student/practice" className="text-xs font-semibold text-[#1E293B] hover:underline">
@@ -219,13 +222,17 @@ export default function StudentDashboardPage() {
                 </div>
                 <div className="space-y-2.5">
                   {data.recommendedPractice.map((q) => (
-                    <div key={q.id} className="rounded-lg border border-[#E4E8ED] bg-[#F7F8FA] p-3">
-                      <div className="flex items-center justify-between">
+                    <Link
+                      key={q.id}
+                      href="/student/practice"
+                      className="block rounded-lg border border-[#E4E8ED] hover:border-[#1E293B] bg-[#F7F8FA] p-3 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#17212B]">{q.title}</span>
                         <StatusBadge variant="accent">{q.targetCategory}</StatusBadge>
                       </div>
                       <p className="text-xs text-[#697586] mt-1 line-clamp-2">{q.questionText}</p>
-                    </div>
+                    </Link>
                   ))}
                 </div>
               </div>

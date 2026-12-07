@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PublicNavbar } from "@/components/ui/PublicNavbar";
+import { readApiJson } from "@/lib/safeFetchJson";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -16,21 +17,23 @@ export default function RegisterPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setError("");
     setLoading(true);
     try {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, role }),
+        body: JSON.stringify({ name: name.trim(), email: email.trim(), password, role }),
       });
-      const data = await res.json();
+      const data = await readApiJson<{ error?: string }>(res, "Registration failed");
       if (!res.ok) {
         setError(data.error || "Registration failed");
         setLoading(false);
         return;
       }
       router.push(role === "EXAMINER" ? "/examiner/dashboard" : "/student/dashboard");
+      router.refresh();
     } catch {
       setError("Network error during registration.");
       setLoading(false);
@@ -40,27 +43,28 @@ export default function RegisterPage() {
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F8FA]">
       <PublicNavbar />
-      <div className="flex-1 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white rounded-xl border border-[#E4E8ED] p-8 space-y-6">
+      <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md bg-white rounded-xl border border-[#E4E8ED] p-6 sm:p-8 space-y-6">
           <div>
             <h1 className="text-2xl font-bold text-[#17212B]">Create Account</h1>
             <p className="text-xs text-[#697586] mt-1">
-              Choose your role to initialize your local profile
+              Choose your role to initialize your workspace profile
             </p>
           </div>
 
           {error && (
-            <div className="rounded-lg border border-[#F4C2C2] bg-[#FCECEC] px-3.5 py-2.5 text-xs font-medium text-[#D94B4B]">
+            <div role="alert" className="rounded-lg border border-[#F4C2C2] bg-[#FCECEC] px-3.5 py-2.5 text-xs font-medium text-[#D94B4B]">
               {error}
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-2 gap-2">
+            <div role="group" aria-label="Account role" className="grid grid-cols-2 gap-2">
               {(["STUDENT", "EXAMINER"] as const).map((r) => (
                 <button
                   key={r}
                   type="button"
+                  aria-pressed={role === r}
                   onClick={() => setRole(r)}
                   className={`py-2 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
                     role === r
@@ -74,12 +78,16 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="register-name" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Full Name
               </label>
               <input
+                id="register-name"
+                name="name"
                 type="text"
                 required
+                minLength={2}
+                maxLength={100}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Dr. Elena Vance"
@@ -88,11 +96,14 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="register-email" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Email Address
               </label>
               <input
-                type="email" autoComplete="email"
+                id="register-email"
+                name="email"
+                type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -102,11 +113,14 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="register-password" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Password (min 8 chars)
               </label>
               <input
-                type="password" autoComplete="new-password"
+                id="register-password"
+                name="password"
+                type="password"
+                autoComplete="new-password"
                 required
                 minLength={8}
                 value={password}

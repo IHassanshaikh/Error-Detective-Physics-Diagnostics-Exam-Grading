@@ -1,12 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { hashPassword, setSessionCookie, isAuthSecretConfigured } from "@/lib/auth";
-import { registerSchema } from "@/lib/validation";
+import { parseJsonBody, registerSchema } from "@/lib/validation";
+import { clientIp, rateLimit } from "@/lib/rateLimit";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const parsed = registerSchema.safeParse(body);
+    const limit = rateLimit(`register:ip:${clientIp(req.headers)}`, 10, 60 * 60 * 1000);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: "Too many registration attempts. Please try again later." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
+      );
+    }
+    const raw = await parseJsonBody(req);
+    if (!raw.ok) {
+      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+    }
+    const parsed = registerSchema.safeParse(raw.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Validation failed", details: parsed.error.flatten() },
@@ -77,6 +88,9 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
+    if ((err as { code?: string })?.code === "P2002") {
+      return NextResponse.json({ error: "Email already registered" }, { status: 409 });
+    }
     console.error("Register error:", err);
     if (!isAuthSecretConfigured()) {
       return NextResponse.json(

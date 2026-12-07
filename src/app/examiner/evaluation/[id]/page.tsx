@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { AppShell } from "@/components/ui/AppShell";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -106,7 +106,7 @@ interface SheetDetail {
   mimeType: string;
   pageCount: number | null;
   status: string;
-  exam: { id: string; title: string; checkingMode: string };
+  exam: { id: string; title: string; checkingMode: string; negativeMarking?: boolean };
   student: { user: { name: string; email: string } };
   questionAnswers: QuestionEval[];
 }
@@ -143,6 +143,7 @@ export default function ExaminerEvaluationReviewPage() {
   const [selectedQaId, setSelectedQaId] = useState<string | null>(null);
   const [busy, setBusy] = useState<"" | "reeval" | "bulk">("");
   const [reevalMode, setReevalMode] = useState("BALANCED");
+  const modeInitializedRef = useRef(false);
 
   const loadSheet = useCallback(async () => {
     try {
@@ -154,11 +155,13 @@ export default function ExaminerEvaluationReviewPage() {
       }
       setLoadError("");
       setSheet(d.answerSheet);
-      setReevalMode((m) => (sheet ? m : d.answerSheet.exam.checkingMode));
+      if (!modeInitializedRef.current && d.answerSheet?.exam?.checkingMode) {
+        setReevalMode(d.answerSheet.exam.checkingMode);
+        modeInitializedRef.current = true;
+      }
     } catch {
       setLoadError("Network error while loading the evaluation.");
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetId]);
 
   useEffect(() => {
@@ -249,7 +252,7 @@ export default function ExaminerEvaluationReviewPage() {
       }
       actions={
         sheet && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={approveAllClean}
               disabled={busy !== ""}
@@ -301,6 +304,7 @@ export default function ExaminerEvaluationReviewPage() {
               <ReviewPanel
                 key={currentQa.evaluationResult?.id ?? currentQa.id}
                 qa={currentQa}
+                negativeMarking={Boolean(sheet.exam.negativeMarking)}
                 onChanged={loadSheet}
                 onError={setActionError}
               />
@@ -559,7 +563,8 @@ function ExtractedWorkPanel({ qa }: { qa: QuestionEval }) {
         <ol className="space-y-2">
           {steps.map((s) => {
             const a = byStep.get(s.step);
-            const status = a?.status ?? (ev?.firstErrorStep === s.step ? "incorrect" : "correct");
+            const status: StepAnalysis["status"] =
+              a?.status ?? (ev?.firstErrorStep === s.step ? "incorrect" : "unclear");
             const style = STEP_STYLE[ev ? status : "unclear"];
             return (
               <li key={s.step} className={`rounded-lg px-3.5 py-2.5 border-l-4 ${style.box}`}>
@@ -619,15 +624,18 @@ function ExtractedWorkPanel({ qa }: { qa: QuestionEval }) {
 /* ------------------------------------------------------------------ */
 function ReviewPanel({
   qa,
+  negativeMarking,
   onChanged,
   onError,
 }: {
   qa: QuestionEval;
+  negativeMarking: boolean;
   onChanged: () => Promise<void>;
   onError: (m: string) => void;
 }) {
   const ev = qa.evaluationResult;
   const max = ev?.maximumMarks ?? qa.question.maximumMarks;
+  const minMarks = negativeMarking ? -max : 0;
   const [marks, setMarks] = useState(ev ? String(ev.examinerAdjustedMarks ?? ev.aiAwardedMarks) : "");
   const [comment, setComment] = useState(ev?.examinerComment ?? "");
   const [saving, setSaving] = useState(false);
@@ -642,7 +650,7 @@ function ReviewPanel({
   }
 
   const parsed = marks.trim() === "" ? NaN : Number(marks);
-  const invalid = !Number.isFinite(parsed) || parsed < 0 || parsed > max;
+  const invalid = !Number.isFinite(parsed) || parsed < minMarks || parsed > max;
   const verification = safeJson<Verification>(ev.verificationJson, {});
   const reasons = safeJson<string[]>(ev.reviewReasonsJson, []);
   const hasErrors = ev.detectedErrors.length > 0;
@@ -755,20 +763,20 @@ function ReviewPanel({
 
         <div>
           <label htmlFor={`marks-${ev.id}`} className="block text-xs font-semibold text-[#17212B] mb-1">
-            Examiner Marks (0 – {fmt(max)})
+            Examiner Marks ({fmt(minMarks)} – {fmt(max)})
           </label>
           <input
             id={`marks-${ev.id}`}
             type="number"
             step="0.25"
-            min={0}
+            min={minMarks}
             max={max}
             value={marks}
             aria-invalid={invalid}
             onChange={(e) => setMarks(e.target.value)}
             className={`w-full rounded-lg border px-3 py-2 text-sm font-mono-tech ${invalid ? "border-[#D94B4B]" : "border-[#E4E8ED]"}`}
           />
-          {invalid && <p className="mt-1 text-[11px] text-[#D94B4B]">Enter a number between 0 and {fmt(max)}.</p>}
+          {invalid && <p className="mt-1 text-[11px] text-[#D94B4B]">Enter a number between {fmt(minMarks)} and {fmt(max)}.</p>}
         </div>
 
         <div>

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/ui/AppShell";
+import { readApiJson } from "@/lib/safeFetchJson";
 import { Upload, Sparkles } from "lucide-react";
 
 export default function StudentCheckSolutionPage() {
@@ -18,7 +19,7 @@ export default function StudentCheckSolutionPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!file) return;
+    if (!file || busy) return;
     setError("");
     setBusy(true);
 
@@ -36,8 +37,11 @@ export default function StudentCheckSolutionPage() {
         method: "POST",
         body: form,
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await readApiJson<{ error?: string; submission?: { id: string } }>(
+        res,
+        "Analysis failed"
+      );
+      if (!res.ok || !data.submission) {
         setError(data.error || "Analysis failed");
         setBusy(false);
         return;
@@ -56,20 +60,22 @@ export default function StudentCheckSolutionPage() {
       title="Check Handwritten Solution"
       subtitle="Upload your physics working to detect the earliest mistake and verify equations with SymPy"
     >
-      <div className="max-w-2xl bg-white rounded-xl border border-[#E4E8ED] p-8 space-y-6">
+      <div className="max-w-2xl bg-white rounded-xl border border-[#E4E8ED] p-5 sm:p-8 space-y-6">
         {error && (
-          <div className="rounded-lg border border-[#F4C2C2] bg-[#FCECEC] px-3.5 py-2.5 text-xs font-medium text-[#D94B4B]">
+          <div role="alert" className="rounded-lg border border-[#F4C2C2] bg-[#FCECEC] px-3.5 py-2.5 text-xs font-medium text-[#D94B4B]">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="check-topic" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Topic / Subject
               </label>
               <input
+                id="check-topic"
+                name="topic"
                 list="topic-suggestions"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
@@ -87,10 +93,12 @@ export default function StudentCheckSolutionPage() {
               </datalist>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="check-mode" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Checking Mode
               </label>
               <select
+                id="check-mode"
+                name="checkingMode"
                 value={checkingMode}
                 onChange={(e) => setCheckingMode(e.target.value as "STRICT" | "BALANCED" | "LENIENT")}
                 className="w-full rounded-lg border border-[#E4E8ED] px-3.5 py-2.5 text-sm bg-white"
@@ -103,58 +111,74 @@ export default function StudentCheckSolutionPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+            <label htmlFor="check-problem" className="block text-xs font-semibold text-[#17212B] mb-1.5">
               Problem Statement
             </label>
             <textarea
+              id="check-problem"
+              name="problemStatement"
+              required
+              minLength={5}
               rows={2}
               value={problemStatement}
               onChange={(e) => setProblemStatement(e.target.value)}
+              placeholder="Enter the physics or math question you solved (min 5 characters)..."
               className="w-full rounded-lg border border-[#E4E8ED] px-3.5 py-2.5 text-sm"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="check-formula" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Reference Formula (Optional)
               </label>
               <input
+                id="check-formula"
+                name="expectedFormula"
                 type="text"
                 value={expectedFormula}
                 onChange={(e) => setExpectedFormula(e.target.value)}
+                placeholder="e.g. F = m*a"
                 className="w-full rounded-lg border border-[#E4E8ED] px-3.5 py-2 text-sm font-mono-tech"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              <label htmlFor="check-answer" className="block text-xs font-semibold text-[#17212B] mb-1.5">
                 Expected Answer (Optional)
               </label>
               <input
+                id="check-answer"
+                name="expectedAnswer"
                 type="text"
                 value={expectedAnswer}
                 onChange={(e) => setExpectedAnswer(e.target.value)}
+                placeholder="e.g. 5 m/s^2"
                 className="w-full rounded-lg border border-[#E4E8ED] px-3.5 py-2 text-sm font-mono-tech"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+            <label htmlFor="check-file" className="block text-xs font-semibold text-[#17212B] mb-1.5">
               Handwritten Solution (JPG, JPEG, PNG, PDF)
             </label>
-            <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#E4E8ED] hover:border-[#1E293B] bg-[#F7F8FA] p-8 cursor-pointer transition-colors">
-              <Upload className="h-6 w-6 text-[#1E293B] mb-2" />
-              <span className="text-sm font-semibold text-[#17212B]">
+            <label
+              htmlFor="check-file"
+              className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#E4E8ED] hover:border-[#1E293B] focus-within:border-[#1E293B] focus-within:ring-2 focus-within:ring-[#1E293B] bg-[#F7F8FA] p-6 sm:p-8 cursor-pointer transition-colors"
+            >
+              <Upload className="h-6 w-6 text-[#1E293B] mb-2" aria-hidden="true" />
+              <span className="text-sm font-semibold text-[#17212B] text-center">
                 {file ? file.name : "Choose solution image or PDF"}
               </span>
-              <span className="text-xs text-[#697586] mt-1">
+              <span className="text-xs text-[#697586] mt-1 text-center">
                 Preprocessed with OpenCV deskew &amp; contrast enhancement
               </span>
               <input
+                id="check-file"
+                name="file"
                 type="file"
                 accept=".jpg,.jpeg,.png,.pdf"
-                className="hidden"
+                className="sr-only"
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />
             </label>
@@ -165,7 +189,7 @@ export default function StudentCheckSolutionPage() {
             disabled={busy || !file}
             className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#1E293B] hover:bg-[#0F172A] disabled:opacity-60 px-5 py-2.5 text-sm font-semibold text-white cursor-pointer"
           >
-            <Sparkles className="h-4 w-4" />
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
             {busy ? "Analyzing Steps & Verifying Math..." : "Analyze Solution"}
           </button>
         </form>

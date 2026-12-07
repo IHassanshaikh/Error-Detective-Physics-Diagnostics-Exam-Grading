@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { resolveStoragePath } from "@/lib/storage";
+import { parseJsonBody, reanalyzeSubmissionSchema } from "@/lib/validation";
 import { runFullEvaluationPipeline } from "@/services/ai/pipeline";
 import type { CheckingMode, ExtractedStep } from "@/types";
 
@@ -47,7 +48,17 @@ export async function POST(
   try {
     const session = await requireAuth("STUDENT");
     const { id } = await context.params;
-    const body = await req.json();
+    const raw = await parseJsonBody(req);
+    if (!raw.ok) {
+      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+    }
+    const parsed = reanalyzeSubmissionSchema.safeParse(raw.data);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Validation failed", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
 
     const submission = await prisma.studentSubmission.findFirst({
       where: { id, studentId: session.studentProfileId! },
@@ -56,75 +67,78 @@ export async function POST(
       return NextResponse.json({ error: "Submission not found" }, { status: 404 });
     }
 
-    const confirmedSteps = (body.steps as ExtractedStep[] | undefined) ??
+    const d = parsed.data;
+    const confirmedSteps = (d.steps as ExtractedStep[] | undefined) ??
       (JSON.parse(submission.extractedStepsJson) as ExtractedStep[]);
-    const checkingMode = (body.checkingMode ?? submission.checkingMode) as CheckingMode;
+    const checkingMode = (d.checkingMode ?? submission.checkingMode) as CheckingMode;
 
     const pipeline = await runFullEvaluationPipeline({
       imageAbsolutePath: resolveStoragePath(submission.imagePath),
       questionText: submission.problemStatement ?? "",
-      expectedFormula: String(body.expectedFormula ?? ""),
-      expectedAnswer: String(body.expectedAnswer ?? ""),
+      expectedFormula: d.expectedFormula ?? "",
+      expectedAnswer: d.expectedAnswer ?? "",
       maximumMarks: 10,
       subject: submission.topic,
       checkingMode,
       confirmedSteps,
     });
 
-    await prisma.evaluationResult.deleteMany({
-      where: { studentSubmissionId: submission.id },
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.evaluationResult.deleteMany({
+        where: { studentSubmissionId: submission.id },
+      });
 
-    const updated = await prisma.studentSubmission.update({
-      where: { id: submission.id },
-      data: {
-        checkingMode,
-        extractedStepsJson: JSON.stringify(pipeline.steps),
-        ocrConfirmed: true,
-        status: "ANALYZED",
-        evaluationResult: {
-          create: {
-            aiAwardedMarks: pipeline.scoring.awardedMarks,
-            maximumMarks: pipeline.scoring.maximumMarks,
-            checkingMode,
-            aiConfidence: pipeline.analysis.confidence,
-            evaluationExplanation: pipeline.analysis.summary_explanation,
-            firstErrorStep: pipeline.analysis.first_error_step,
-            sympyVerified: pipeline.mathVerification.sympy_verified,
-            unitVerified: pipeline.mathVerification.unit_verified,
-            requiresManualReview: pipeline.scoring.requiresManualReview,
-            status: "REVIEWED",
-            autoGraded: pipeline.autoGraded,
-            stepsAnalysisJson: JSON.stringify(pipeline.analysis.steps),
-            verificationJson: JSON.stringify(pipeline.mathVerification),
-            reviewReasonsJson: JSON.stringify(pipeline.scoring.reviewReasons),
-            criteria: {
-              create: pipeline.scoring.scoredCriteria.map((c) => ({
-                criterionName: c.criterionName,
-                maximumMarks: c.maximumMarks,
-                awardedMarks: c.awardedMarks,
-                status: c.evidenceStatus,
-                explanation: c.explanation,
-              })),
-            },
-            detectedErrors: {
-              create: pipeline.analysis.detected_errors.map((e) => ({
-                errorCategory: e.error_category,
-                stepNumber: e.step_number,
-                isFirstError: e.is_first_error,
-                isPropagated: e.is_propagated,
-                studentWork: e.student_work,
-                correctWork: e.correct_work,
-                explanation: e.explanation,
-                severity: e.severity,
-              })),
+      return tx.studentSubmission.update({
+        where: { id: submission.id },
+        data: {
+          checkingMode,
+          extractedStepsJson: JSON.stringify(pipeline.steps),
+          ocrConfirmed: true,
+          status: "ANALYZED",
+          evaluationResult: {
+            create: {
+              aiAwardedMarks: pipeline.scoring.awardedMarks,
+              maximumMarks: pipeline.scoring.maximumMarks,
+              checkingMode,
+              aiConfidence: pipeline.analysis.confidence,
+              evaluationExplanation: pipeline.analysis.summary_explanation,
+              firstErrorStep: pipeline.analysis.first_error_step,
+              sympyVerified: pipeline.mathVerification.sympy_verified,
+              unitVerified: pipeline.mathVerification.unit_verified,
+              requiresManualReview: pipeline.scoring.requiresManualReview,
+              status: "REVIEWED",
+              autoGraded: pipeline.autoGraded,
+              stepsAnalysisJson: JSON.stringify(pipeline.analysis.steps),
+              verificationJson: JSON.stringify(pipeline.mathVerification),
+              reviewReasonsJson: JSON.stringify(pipeline.scoring.reviewReasons),
+              criteria: {
+                create: pipeline.scoring.scoredCriteria.map((c) => ({
+                  criterionName: c.criterionName,
+                  maximumMarks: c.maximumMarks,
+                  awardedMarks: c.awardedMarks,
+                  status: c.evidenceStatus,
+                  explanation: c.explanation,
+                })),
+              },
+              detectedErrors: {
+                create: pipeline.analysis.detected_errors.map((e) => ({
+                  errorCategory: e.error_category,
+                  stepNumber: e.step_number,
+                  isFirstError: e.is_first_error,
+                  isPropagated: e.is_propagated,
+                  studentWork: e.student_work,
+                  correctWork: e.correct_work,
+                  explanation: e.explanation,
+                  severity: e.severity,
+                })),
+              },
             },
           },
         },
-      },
-      include: {
-        evaluationResult: { include: { criteria: true, detectedErrors: true } },
-      },
+        include: {
+          evaluationResult: { include: { criteria: true, detectedErrors: true } },
+        },
+      });
     });
 
     return NextResponse.json({ submission: updated });
@@ -134,5 +148,31 @@ export async function POST(
     if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error("Re-analyze submission error:", err);
     return NextResponse.json({ error: "Analysis failed" }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  _req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await requireAuth("STUDENT");
+    const { id } = await context.params;
+
+    const existing = await prisma.studentSubmission.findFirst({
+      where: { id, studentId: session.studentProfileId! },
+      select: { id: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: "Submission not found" }, { status: 404 });
+    }
+
+    await prisma.studentSubmission.delete({ where: { id } });
+    return NextResponse.json({ deleted: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.json({ error: "Failed to delete submission" }, { status: 500 });
   }
 }

@@ -116,13 +116,15 @@ function dropUngroundedErrors(analysis: AnalysisResult, steps: ExtractedStep[]):
 
   if (removed.length === 0) return analysis;
   const keptSteps = new Set(kept.map((e) => e.step_number));
+  const sortedKept = [...kept].sort((a, b) => a.step_number - b.step_number);
+  const firstErrorEntry = sortedKept.find((e) => e.is_first_error) ?? sortedKept[0] ?? null;
   return {
     ...analysis,
     detected_errors: kept,
-    first_error_step: kept.length ? analysis.first_error_step : null,
-    primary_error_category: kept.length ? analysis.primary_error_category : null,
+    first_error_step: firstErrorEntry ? firstErrorEntry.step_number : null,
+    primary_error_category: firstErrorEntry ? firstErrorEntry.error_category : null,
     steps: analysis.steps.map((s) =>
-      s.status !== "correct" && !keptSteps.has(s.step) && kept.length === 0
+      s.status !== "correct" && !keptSteps.has(s.step)
         ? { ...s, status: "unclear" as const }
         : s
     ),

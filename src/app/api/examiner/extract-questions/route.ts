@@ -1,3 +1,4 @@
+import fs from "fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { saveUploadedFile } from "@/lib/storage";
@@ -7,6 +8,7 @@ import { GeminiUnavailableError } from "@/services/ai/geminiHelper";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
+  let savedPath: string | null = null;
   try {
     await requireAuth("EXAMINER");
     const formData = await req.formData();
@@ -20,6 +22,7 @@ export async function POST(req: NextRequest) {
     }
 
     const saved = await saveUploadedFile(file, "extractedImages");
+    savedPath = saved.absolutePath;
     const result = await extractQuestionsFromPaper(saved.absolutePath);
 
     return NextResponse.json({
@@ -35,5 +38,9 @@ export async function POST(req: NextRequest) {
     if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error("Extract questions error:", err);
     return NextResponse.json({ error: msg || "Question extraction failed" }, { status: 400 });
+  } finally {
+    if (savedPath) {
+      await fs.unlink(savedPath).catch(() => undefined);
+    }
   }
 }

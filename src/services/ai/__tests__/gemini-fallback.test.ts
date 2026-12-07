@@ -15,24 +15,47 @@ function mockAi(impl: (args: { model: string }) => Promise<{ text: string }>): G
 }
 
 describe("generateWithGeminiFallback", () => {
-  it("retries primary model once then falls back to gemini-2.5-flash-lite on 503", async () => {
+  it("retries primary model once then falls back to gemini-3.5-flash-lite on 503", async () => {
     const busy503 = new Error(
       '{"error":{"code":503,"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"}}'
     );
     const calledModels: string[] = [];
     const ai = mockAi(async ({ model }) => {
       calledModels.push(model);
-      if (model === "gemini-2.5-flash") throw busy503;
+      if (model === "gemini-3.8-flash") throw busy503;
       return { text: '{"questions":[]}' };
     });
 
     const res = await generateWithGeminiFallback(ai, { contents: [] }, 1);
     expect(res.text).toBe('{"questions":[]}');
     expect(calledModels).toEqual([
-      "gemini-2.5-flash",
-      "gemini-2.5-flash",
-      "gemini-2.5-flash-lite",
+      "gemini-3.8-flash",
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
     ]);
+  });
+
+  it("falls back immediately when a model is deprecated / unavailable to new users", async () => {
+    const deprecated = new Error(
+      '{"error":{"code":404,"message":"This model models/gemini-2.5-pro is no longer available to new users.","status":"NOT_FOUND"}}'
+    );
+    const prev = process.env.GEMINI_MODEL;
+    process.env.GEMINI_MODEL = "gemini-2.5-pro";
+    try {
+      const calledModels: string[] = [];
+      const ai = mockAi(async ({ model }) => {
+        calledModels.push(model);
+        if (model === "gemini-2.5-pro") throw deprecated;
+        return { text: '{"ok":true}' };
+      });
+
+      const res = await generateWithGeminiFallback(ai, { contents: [] }, 1);
+      expect(res.text).toBe('{"ok":true}');
+      expect(calledModels).toEqual(["gemini-2.5-pro", "gemini-3.8-flash"]);
+    } finally {
+      if (prev === undefined) delete process.env.GEMINI_MODEL;
+      else process.env.GEMINI_MODEL = prev;
+    }
   });
 
   it("throws clean GeminiUnavailableError when all models return 503", async () => {
@@ -59,7 +82,7 @@ describe("generateWithGeminiFallback", () => {
     await expect(generateWithGeminiFallback(ai, { contents: [] }, 1)).rejects.toThrow(
       "API key not valid."
     );
-    expect(calledModels).toEqual(["gemini-2.5-flash"]);
+    expect(calledModels).toEqual(["gemini-3.8-flash"]);
     expect(extractGeminiErrorMessage(badReq)).toBe("API key not valid.");
   });
 });

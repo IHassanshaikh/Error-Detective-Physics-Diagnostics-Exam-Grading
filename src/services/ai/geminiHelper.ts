@@ -12,9 +12,10 @@ export class GeminiUnavailableError extends Error {
 }
 
 export function getGeminiModelCandidates(): string[] {
-  const primary = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const primary = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
   const fallbacksRaw =
-    process.env.GEMINI_FALLBACK_MODELS ?? "gemini-2.5-flash-lite,gemini-2.5-pro";
+    process.env.GEMINI_FALLBACK_MODELS ??
+    "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-2.5-flash,gemini-3.7-flash";
   const fallbacks = fallbacksRaw
     .split(",")
     .map((m) => m.trim())
@@ -38,7 +39,11 @@ export function isTransientGeminiError(err: unknown): boolean {
 export function isModelFallbackError(err: unknown): boolean {
   if (isTransientGeminiError(err)) return true;
   const msg = err instanceof Error ? err.message : String(err);
-  return msg.includes("404") || msg.includes("NOT_FOUND");
+  return (
+    msg.includes("404") ||
+    msg.includes("NOT_FOUND") ||
+    /no longer available|deprecated/i.test(msg)
+  );
 }
 
 export function extractGeminiErrorMessage(err: unknown): string {

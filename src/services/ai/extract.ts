@@ -7,7 +7,7 @@ import {
   extractionOutputSchema,
   batchExtractionOutputSchema,
 } from "@/lib/validation";
-import { parseGeminiJson, withGeminiRetry } from "./geminiHelper";
+import { generateWithGeminiFallback, parseGeminiJson } from "./geminiHelper";
 import type { ExtractedStep, BoundingBox } from "@/types";
 
 const execFileAsync = promisify(execFile);
@@ -127,13 +127,10 @@ Important: Use the ACTUAL text/math written by the student for Question ${qNum}.
       parts.push({ inlineData: { mimeType, data: fileBytes.toString("base64") } });
     }
 
-    const response = await withGeminiRetry(() =>
-      ai.models.generateContent({
-        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-        contents: [{ role: "user", parts }],
-        config: { responseMimeType: "application/json", temperature: 0 },
-      })
-    );
+    const response = await generateWithGeminiFallback(ai, {
+      contents: [{ role: "user", parts }],
+      config: { responseMimeType: "application/json", temperature: 0 },
+    });
 
     const parsedJson = parseGeminiJson(response.text ?? "{}");
     const parsed = extractionOutputSchema.safeParse(parsedJson);
@@ -238,13 +235,10 @@ CRITICAL RULES:
       parts.push({ inlineData: { mimeType, data: fileBytes.toString("base64") } });
     }
 
-    const response = await withGeminiRetry(() =>
-      ai.models.generateContent({
-        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-        contents: [{ role: "user", parts }],
-        config: { responseMimeType: "application/json", temperature: 0 },
-      })
-    );
+    const response = await generateWithGeminiFallback(ai, {
+      contents: [{ role: "user", parts }],
+      config: { responseMimeType: "application/json", temperature: 0 },
+    });
 
     const parsedJson = parseGeminiJson(response.text ?? "{}");
     const parsed = batchExtractionOutputSchema.safeParse(parsedJson);

@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { saveUploadedFile } from "@/lib/storage";
 import { extractQuestionsFromPaper } from "@/services/ai/extractQuestions";
+import { GeminiUnavailableError } from "@/services/ai/geminiHelper";
+
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
@@ -24,6 +27,9 @@ export async function POST(req: NextRequest) {
       ...result,
     });
   } catch (err) {
+    if (err instanceof GeminiUnavailableError) {
+      return NextResponse.json({ error: err.message }, { status: 503 });
+    }
     const msg = err instanceof Error ? err.message : "";
     if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });

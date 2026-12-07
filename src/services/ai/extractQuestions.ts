@@ -4,7 +4,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { GoogleGenAI } from "@google/genai";
 import { extractedQuestionPaperSchema } from "@/lib/validation";
-import { parseGeminiJson, withGeminiRetry } from "./geminiHelper";
+import { generateWithGeminiFallback, parseGeminiJson } from "./geminiHelper";
 
 const execFileAsync = promisify(execFile);
 
@@ -108,13 +108,10 @@ Return ONLY valid JSON matching:
       parts.push({ inlineData: { mimeType, data: fileBytes.toString("base64") } });
     }
 
-    const response = await withGeminiRetry(() =>
-      ai.models.generateContent({
-        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-        contents: [{ role: "user", parts }],
-        config: { responseMimeType: "application/json", temperature: 0 },
-      })
-    );
+    const response = await generateWithGeminiFallback(ai, {
+      contents: [{ role: "user", parts }],
+      config: { responseMimeType: "application/json", temperature: 0 },
+    });
 
     const parsed = extractedQuestionPaperSchema.safeParse(
       parseGeminiJson(response.text ?? "{}")

@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { aiAnalysisOutputSchema } from "@/lib/validation";
-import { parseGeminiJson, withGeminiRetry } from "./geminiHelper";
+import { generateWithGeminiFallback, parseGeminiJson } from "./geminiHelper";
 import type { ExtractedStep, ErrorCategory } from "@/types";
 import type { VerifyStepsResult } from "@/services/mathematics/client";
 import type { RubricSpec } from "./rubric";
@@ -197,13 +197,10 @@ Return ONLY valid JSON:
   "alternative_method_used": false
 }`;
 
-    const response = await withGeminiRetry(() =>
-      ai.models.generateContent({
-        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        config: { responseMimeType: "application/json", temperature: 0 },
-      })
-    );
+    const response = await generateWithGeminiFallback(ai, {
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      config: { responseMimeType: "application/json", temperature: 0 },
+    });
 
     const parsed = aiAnalysisOutputSchema.safeParse(parseGeminiJson(response.text ?? "{}"));
     if (!parsed.success) {

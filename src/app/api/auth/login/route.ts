@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyPassword, setSessionCookie } from "@/lib/auth";
+import { verifyPassword, setSessionCookie, isAuthSecretConfigured } from "@/lib/auth";
 import { loginSchema } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
@@ -48,6 +48,12 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     console.error("Login error:", err);
+    if (!isAuthSecretConfigured()) {
+      return NextResponse.json(
+        { error: "Server configuration error: AUTH_SECRET (32+ chars) must be configured." },
+        { status: 500 }
+      );
+    }
     return NextResponse.json({ error: "Login failed" }, { status: 500 });
   }
 }

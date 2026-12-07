@@ -6,6 +6,12 @@ import type { UserRole } from "@/types";
 
 const SESSION_COOKIE_NAME = "ed_session";
 
+export function isAuthSecretConfigured(): boolean {
+  if (process.env.NODE_ENV !== "production") return true;
+  const secret = process.env.AUTH_SECRET;
+  return Boolean(secret && secret.length >= 32 && !secret.startsWith("replace-with"));
+}
+
 function getSecretKey(): Uint8Array {
   const secret = process.env.AUTH_SECRET;
   if (!secret || secret.length < 32 || secret.startsWith("replace-with")) {

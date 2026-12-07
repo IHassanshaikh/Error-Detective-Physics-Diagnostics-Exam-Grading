@@ -1,9 +1,13 @@
 import fs from "fs/promises";
+import os from "os";
 import path from "path";
 import crypto from "crypto";
 import { countPdfPages } from "./pdf";
 
-const STORAGE_ROOT = path.resolve(process.cwd(), "storage");
+const STORAGE_ROOT =
+  process.env.VERCEL === "1"
+    ? path.join(os.tmpdir(), "error-detective-storage")
+    : path.resolve(process.cwd(), "storage");
 
 export const STORAGE_DIRS = {
   answerSheets: path.join(STORAGE_ROOT, "answer-sheets"),

@@ -4,8 +4,41 @@ import path from "path";
 import type { ExtractedStep } from "@/types";
 
 const execFileAsync = promisify(execFile);
-const PYTHON_URL = process.env.PYTHON_ENGINE_URL || "http://127.0.0.1:8001";
+const DEFAULT_LOCAL_PYTHON_URL = "http://127.0.0.1:8001";
 const CLI_PATH = path.resolve(process.cwd(), "python-engine", "cli.py");
+
+let pythonCliUnavailable = false;
+
+function getConfiguredPythonUrl(): string | null {
+  const configured = process.env.PYTHON_ENGINE_URL?.trim();
+  if (configured) return configured.replace(/\/$/, "");
+  // On Vercel serverless, localhost:8001 does not exist unless PYTHON_ENGINE_URL is explicitly set.
+  if (process.env.VERCEL === "1") return null;
+  return DEFAULT_LOCAL_PYTHON_URL;
+}
+
+function canRunLocalPythonCli(): boolean {
+  if (pythonCliUnavailable) return false;
+  // Vercel Node.js serverless functions do not include the Python engine dependencies.
+  if (process.env.VERCEL === "1") return false;
+  return true;
+}
+
+async function runPythonCli(command: "preprocess" | "verify", payload: unknown): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync(
+      "python",
+      [CLI_PATH, command, JSON.stringify(payload)],
+      { timeout: 10000 }
+    );
+    return stdout.trim();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+      pythonCliUnavailable = true;
+    }
+    throw err;
+  }
+}
 
 export interface PreprocessResult {
   processed_path: string;
@@ -60,36 +93,36 @@ export async function preprocessSolutionImage(
   inputPath: string,
   outputPath: string
 ): Promise<PreprocessResult> {
-  // 1. Try persistent FastAPI service
-  try {
-    const res = await fetch(`${PYTHON_URL}/preprocess`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ input_path: inputPath, output_path: outputPath }),
-      signal: AbortSignal.timeout(4000),
-    });
-    if (res.ok) {
-      return (await res.json()) as PreprocessResult;
+  const pythonUrl = getConfiguredPythonUrl();
+  if (pythonUrl) {
+    try {
+      const res = await fetch(`${pythonUrl}/preprocess`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input_path: inputPath, output_path: outputPath }),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (res.ok) {
+        return (await res.json()) as PreprocessResult;
+      }
+    } catch {
+      // Fallback to CLI
     }
-  } catch {
-    // Fallback to CLI
   }
 
-  // 2. Try CLI subprocess
-  try {
-    const { stdout } = await execFileAsync(
-      "python",
-      [CLI_PATH, "preprocess", JSON.stringify({ input_path: inputPath, output_path: outputPath })],
-      { timeout: 10000 }
-    );
-    return JSON.parse(stdout.trim()) as PreprocessResult;
-  } catch {
-    // 3. Graceful fallback if OpenCV/Python deps not installed yet
-    return {
-      processed_path: inputPath,
-      contrast_enhanced: false,
-    };
+  if (canRunLocalPythonCli()) {
+    try {
+      const out = await runPythonCli("preprocess", { input_path: inputPath, output_path: outputPath });
+      return JSON.parse(out) as PreprocessResult;
+    } catch {
+      // Graceful fallback if OpenCV/Python deps not installed yet
+    }
   }
+
+  return {
+    processed_path: inputPath,
+    contrast_enhanced: false,
+  };
 }
 
 export async function verifyMathSteps(params: {
@@ -105,33 +138,35 @@ export async function verifyMathSteps(params: {
     tolerance: params.tolerance ?? 0.02,
   };
 
-  try {
-    const res = await fetch(`${PYTHON_URL}/verify`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(4000),
-    });
-    if (res.ok) {
-      return (await res.json()) as VerifyStepsResult;
+  const pythonUrl = getConfiguredPythonUrl();
+  if (pythonUrl) {
+    try {
+      const res = await fetch(`${pythonUrl}/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (res.ok) {
+        return (await res.json()) as VerifyStepsResult;
+      }
+    } catch {
+      // Fallback to CLI
     }
-  } catch {
-    // Fallback to CLI
   }
 
-  try {
-    const { stdout } = await execFileAsync(
-      "python",
-      [CLI_PATH, "verify", JSON.stringify(payload)],
-      { timeout: 10000 }
-    );
-    return JSON.parse(stdout.trim()) as VerifyStepsResult;
-  } catch (err) {
-    // Fail CLOSED: an unreachable verifier must never be reported as "verified".
-    console.error("Math verification engine unavailable:", err);
-    return unavailableVerification(
-      params.steps,
-      "Math verification engine unavailable (install python-engine requirements)."
-    );
+  if (canRunLocalPythonCli()) {
+    try {
+      const out = await runPythonCli("verify", payload);
+      return JSON.parse(out) as VerifyStepsResult;
+    } catch (err) {
+      console.error("Math verification engine unavailable:", err);
+    }
   }
+
+  // Fail CLOSED: an unreachable verifier must never be reported as "verified".
+  return unavailableVerification(
+    params.steps,
+    "Math verification engine unavailable (set PYTHON_ENGINE_URL or install python-engine requirements)."
+  );
 }

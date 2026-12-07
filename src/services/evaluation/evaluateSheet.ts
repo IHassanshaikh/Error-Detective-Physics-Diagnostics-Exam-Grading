@@ -69,46 +69,66 @@ export async function evaluateAnswerSheetById(
       });
 
       // The batch call can truncate long answers. If a labelled part of the question is missing
-      // from the transcription, re-read that question on its own and keep the fuller result.
-      for (const q of targets) {
-        const expectedParts = detectParts(q.questionText);
-        const got = batch.get(q.questionNumber);
-        if (expectedParts.length < 2 || !got) continue;
-        const text = got.steps.map((s) => s.content).join(" ").toLowerCase();
-        const missing = expectedParts.filter((p) => !text.includes(`(${p})`));
-        if (missing.length === 0) continue;
-        const single = await extractHandwrittenSolution({
-          imagePath: absolutePath,
-          questionContext: q.questionText,
-          questionNumber: q.questionNumber,
-        });
-        const singleText = single.steps.map((s) => s.content).join(" ").toLowerCase();
-        const stillMissing = expectedParts.filter((p) => !singleText.includes(`(${p})`));
-        if (stillMissing.length < missing.length) batch.set(q.questionNumber, single);
+      // from the transcription, re-read affected questions concurrently and keep the fuller result.
+      await Promise.all(
+        targets.map(async (q) => {
+          const expectedParts = detectParts(q.questionText);
+          const got = batch.get(q.questionNumber);
+          if (expectedParts.length < 2 || !got) return;
+          const text = got.steps.map((s) => s.content).join(" ").toLowerCase();
+          const missing = expectedParts.filter((p) => !text.includes(`(${p})`));
+          if (missing.length === 0) return;
+          const single = await extractHandwrittenSolution({
+            imagePath: absolutePath,
+            questionContext: q.questionText,
+            questionNumber: q.questionNumber,
+          });
+          const singleText = single.steps.map((s) => s.content).join(" ").toLowerCase();
+          const stillMissing = expectedParts.filter((p) => !singleText.includes(`(${p})`));
+          if (stillMissing.length < missing.length) batch.set(q.questionNumber, single);
+        })
+      );
+
+      // Run AI reasoning & verification in bounded parallel chunks to stay well under serverless timeouts,
+      // then persist sequentially so SQLite transactions never contend.
+      const CONCURRENCY = 4;
+      const pipelineResults: Array<{
+        q: (typeof targets)[number];
+        pipelineRes: Awaited<ReturnType<typeof runFullEvaluationPipeline>>;
+      }> = [];
+
+      for (let i = 0; i < targets.length; i += CONCURRENCY) {
+        const chunk = targets.slice(i, i + CONCURRENCY);
+        const chunkResults = await Promise.all(
+          chunk.map(async (q) => ({
+            q,
+            pipelineRes: await runFullEvaluationPipeline({
+              imageAbsolutePath: absolutePath,
+              questionText: q.questionText,
+              expectedFormula: q.expectedFormula,
+              expectedAnswer: q.expectedAnswer,
+              maximumMarks: q.maximumMarks,
+              subject: sheet.exam.subject,
+              checkingMode,
+              rubrics: q.rubrics.map((r) => ({
+                criterionName: r.criterionName,
+                maximumMarks: r.maximumMarks,
+                expectedEvidence: r.expectedEvidence,
+                description: r.description,
+              })),
+              preExtracted: batch.get(q.questionNumber),
+              questionNumber: q.questionNumber,
+              pageCount,
+              negativeMarking: sheet.exam.negativeMarking,
+              negativeMarkFraction: sheet.exam.negativeMarkFraction,
+              roundingTolerance: sheet.exam.roundingTolerance,
+            }),
+          }))
+        );
+        pipelineResults.push(...chunkResults);
       }
 
-      for (const q of targets) {
-        const pipelineRes = await runFullEvaluationPipeline({
-          imageAbsolutePath: absolutePath,
-          questionText: q.questionText,
-          expectedFormula: q.expectedFormula,
-          expectedAnswer: q.expectedAnswer,
-          maximumMarks: q.maximumMarks,
-          subject: sheet.exam.subject,
-          checkingMode,
-          rubrics: q.rubrics.map((r) => ({
-            criterionName: r.criterionName,
-            maximumMarks: r.maximumMarks,
-            expectedEvidence: r.expectedEvidence,
-            description: r.description,
-          })),
-          preExtracted: batch.get(q.questionNumber),
-          questionNumber: q.questionNumber,
-          pageCount,
-          negativeMarking: sheet.exam.negativeMarking,
-          negativeMarkFraction: sheet.exam.negativeMarkFraction,
-          roundingTolerance: sheet.exam.roundingTolerance,
-        });
+      for (const { q, pipelineRes } of pipelineResults) {
 
         const existingQa = sheet.questionAnswers.find((qa) => qa.questionId === q.id);
         // An examiner's manual page correction survives re-evaluation.

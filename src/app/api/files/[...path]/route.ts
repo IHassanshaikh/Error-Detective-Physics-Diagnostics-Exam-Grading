@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
-import { getCurrentSession } from "@/lib/auth";
+import { getCurrentSession, resolveSessionInDatabase } from "@/lib/auth";
 import { resolveStoragePath } from "@/lib/storage";
-import { prisma } from "@/lib/prisma";
+import { isVercelTemporaryDb, prisma } from "@/lib/prisma";
 
 const MIME_MAP: Record<string, string> = {
   ".png": "image/png",
@@ -18,10 +18,13 @@ export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
-  const session = await getCurrentSession();
-  if (!session) {
+  const rawSession = await getCurrentSession();
+  if (!rawSession) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const session = isVercelTemporaryDb()
+    ? await resolveSessionInDatabase(rawSession)
+    : rawSession;
 
   const { path: segments } = await context.params;
   const relPath = segments.join("/");

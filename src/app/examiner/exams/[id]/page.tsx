@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AppShell } from "@/components/ui/AppShell";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { readApiJson } from "@/lib/safeFetchJson";
 import { Upload, Plus, FileCheck2, FileText, Sparkles } from "lucide-react";
 
 interface Rubric {
@@ -80,8 +81,24 @@ export default function ExamDetailsPage() {
   }, [examId]);
 
   useEffect(() => {
-    loadExam();
-  }, [loadExam]);
+    let active = true;
+    fetch(`/api/examiner/exams/${examId}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (!active) return;
+        if (d) {
+          setExam(d.exam);
+          setQNum((d.exam?.questions?.length ?? 0) + 1);
+        }
+        setLoading(false);
+      })
+      .catch(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [examId]);
 
   async function handleAddQuestion(e: React.FormEvent) {
     e.preventDefault();
@@ -115,7 +132,17 @@ export default function ExamDetailsPage() {
         method: "POST",
         body: form,
       });
-      const data = await res.json();
+      const data = await readApiJson<{
+        error?: string;
+        questions?: Array<{
+          questionText: string;
+          maximumMarks: number | null;
+          marksFoundInSheet: boolean;
+          expectedFormula: string;
+          expectedAnswer: string;
+          topic: string;
+        }>;
+      }>(res, "Failed to extract questions from sheet");
       if (!res.ok) {
         setExtractError(data.error || "Failed to extract questions from sheet");
         setExtracting(false);

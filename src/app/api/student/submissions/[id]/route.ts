@@ -5,6 +5,8 @@ import { resolveStoragePath } from "@/lib/storage";
 import { runFullEvaluationPipeline } from "@/services/ai/pipeline";
 import type { CheckingMode, ExtractedStep } from "@/types";
 
+export const maxDuration = 60;
+
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }

@@ -5,6 +5,8 @@ import { saveUploadedFile } from "@/lib/storage";
 import { evaluateAnswerSheetById } from "@/services/evaluation/evaluateSheet";
 import type { CheckingMode } from "@/types";
 
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   try {
     const session = await requireAuth("EXAMINER");

@@ -1,5 +1,11 @@
 import type { GoogleGenAI } from "@google/genai";
 
+const modelCooldownUntil = new Map<string, number>();
+
+export function clearGeminiCooldowns(): void {
+  modelCooldownUntil.clear();
+}
+
 export class GeminiUnavailableError extends Error {
   readonly statusCode = 503;
 
@@ -32,7 +38,9 @@ export function isTransientGeminiError(err: unknown): boolean {
     msg.includes("504") ||
     msg.includes("UNAVAILABLE") ||
     msg.includes("DEADLINE_EXCEEDED") ||
-    /high demand|overloaded|try again later/i.test(msg)
+    msg.includes("AbortError") ||
+    msg.includes("TimeoutError") ||
+    /high demand|overloaded|try again later|timed out|aborted/i.test(msg)
   );
 }
 
@@ -91,15 +99,19 @@ export type GenerateContentParams = Omit<
 >;
 
 /**
- * Calls Gemini with a brief retry on the primary model, then automatically
- * falls back across sibling Gemini models on 503/429/404 errors.
+ * Calls Gemini with a brief retry on the primary model, per-request timeout,
+ * in-memory cooldown for overloaded models, and automatic fallback across sibling models.
  */
 export async function generateWithGeminiFallback(
   ai: GoogleGenAI,
   params: GenerateContentParams,
-  retryDelayMs = 600
+  retryDelayMs = 300,
+  perAttemptTimeoutMs = 20000
 ) {
-  const models = getGeminiModelCandidates();
+  const allModels = getGeminiModelCandidates();
+  const now = Date.now();
+  const activeModels = allModels.filter((m) => (modelCooldownUntil.get(m) ?? 0) <= now);
+  const models = activeModels.length > 0 ? activeModels : allModels;
   let lastError: unknown;
 
   for (let i = 0; i < models.length; i++) {
@@ -108,7 +120,17 @@ export async function generateWithGeminiFallback(
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
-        return await ai.models.generateContent({ ...params, model });
+        const timeoutSignal = AbortSignal.timeout(perAttemptTimeoutMs);
+        const callerSignal = params.config?.abortSignal;
+        const abortSignal = callerSignal
+          ? AbortSignal.any([callerSignal, timeoutSignal])
+          : timeoutSignal;
+
+        return await ai.models.generateContent({
+          ...params,
+          model,
+          config: { ...params.config, abortSignal },
+        });
       } catch (err) {
         lastError = err;
         if (!isModelFallbackError(err)) {
@@ -118,6 +140,8 @@ export async function generateWithGeminiFallback(
           await new Promise((r) => setTimeout(r, retryDelayMs));
           continue;
         }
+        const cooldownMs = isTransientGeminiError(err) ? 60_000 : 600_000;
+        modelCooldownUntil.set(model, Date.now() + cooldownMs);
         console.warn(`Gemini model "${model}" unavailable; falling back to next candidate.`);
         break;
       }

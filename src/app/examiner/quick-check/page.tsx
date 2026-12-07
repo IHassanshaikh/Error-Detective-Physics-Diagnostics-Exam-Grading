@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/ui/AppShell";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { readApiJson } from "@/lib/safeFetchJson";
 import { Upload, Sparkles, FileText } from "lucide-react";
 
 export default function ExaminerQuickCheckPage() {
@@ -67,7 +68,18 @@ export default function ExaminerQuickCheckPage() {
         method: "POST",
         body: form,
       });
-      const data = await res.json();
+      const data = await readApiJson<{
+        error?: string;
+        questions?: Array<{
+          questionText: string;
+          maximumMarks: number | null;
+          marksFoundInSheet: boolean;
+          expectedFormula: string;
+          expectedAnswer: string;
+          topic: string;
+        }>;
+        detectedTotalMarks?: number | null;
+      }>(res, "Could not extract questions from the uploaded question sheet.");
       if (!res.ok) {
         setError(data.error || "Could not extract questions from the uploaded question sheet.");
         setExtractingQuestions(false);
@@ -148,7 +160,11 @@ export default function ExaminerQuickCheckPage() {
         method: "POST",
         body: form,
       });
-      const data = await res.json();
+      const data = await readApiJson<{
+        error?: string;
+        examId?: string;
+        answerSheets?: Array<{ id: string }>;
+      }>(res, "Quick check failed");
       if (!res.ok) {
         setError(data.error || "Quick check failed");
         setBusy(false);

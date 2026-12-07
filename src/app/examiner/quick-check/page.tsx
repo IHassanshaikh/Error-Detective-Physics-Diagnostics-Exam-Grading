@@ -1,0 +1,406 @@
+"use client";
+
+import React, { useState } from "react";
+import { useRouter } from "next/navigation";
+import { AppShell } from "@/components/ui/AppShell";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Upload, Sparkles, FileText } from "lucide-react";
+
+export default function ExaminerQuickCheckPage() {
+  const router = useRouter();
+
+  const [files, setFiles] = useState<File[]>([]);
+  const [questionSheetName, setQuestionSheetName] = useState("");
+  const [extractingQuestions, setExtractingQuestions] = useState(false);
+
+  const [totalMarks, setTotalMarks] = useState(40);
+  const [questionCount, setQuestionCount] = useState(4);
+  const [topic, setTopic] = useState("");
+  const [checkingMode, setCheckingMode] = useState<"STRICT" | "BALANCED" | "LENIENT">("BALANCED");
+
+  const [questionTexts, setQuestionTexts] = useState<string[]>(["", "", "", ""]);
+  const [questionMarks, setQuestionMarks] = useState<string[]>(["10", "10", "10", "10"]);
+  const [marksExtractedFlags, setMarksExtractedFlags] = useState<boolean[]>([
+    false,
+    false,
+    false,
+    false,
+  ]);
+  const [marksMissingFlags, setMarksMissingFlags] = useState<boolean[]>([
+    false,
+    false,
+    false,
+    false,
+  ]);
+  const [expectedFormulas, setExpectedFormulas] = useState<string[]>(["", "", "", ""]);
+  const [optionalAnswers, setOptionalAnswers] = useState<string[]>(["", "", "", ""]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  function syncQuestionArrays(count: number, total: number) {
+    const clamped = Math.max(1, Math.min(25, count));
+    const each = String(Math.round((total / clamped) * 4) / 4);
+    setQuestionCount(clamped);
+    setQuestionTexts(Array.from({ length: clamped }, (_, i) => questionTexts[i] ?? ""));
+    setQuestionMarks(Array.from({ length: clamped }, (_, i) => questionMarks[i] ?? each));
+    setMarksExtractedFlags(Array.from({ length: clamped }, (_, i) => marksExtractedFlags[i] ?? false));
+    setMarksMissingFlags(Array.from({ length: clamped }, (_, i) => marksMissingFlags[i] ?? false));
+    setExpectedFormulas(Array.from({ length: clamped }, (_, i) => expectedFormulas[i] ?? ""));
+    setOptionalAnswers(Array.from({ length: clamped }, (_, i) => optionalAnswers[i] ?? ""));
+  }
+
+  function distributeEvenly() {
+    const each = String(Math.round((totalMarks / questionCount) * 4) / 4);
+    setQuestionMarks(Array.from({ length: questionCount }, () => each));
+    setMarksMissingFlags(Array.from({ length: questionCount }, () => false));
+  }
+
+  async function handleQuestionSheetUpload(file: File) {
+    setError("");
+    setQuestionSheetName(file.name);
+    setExtractingQuestions(true);
+
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/examiner/extract-questions", {
+        method: "POST",
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not extract questions from the uploaded question sheet.");
+        setExtractingQuestions(false);
+        return;
+      }
+
+      const qs: Array<{
+        questionText: string;
+        maximumMarks: number | null;
+        marksFoundInSheet: boolean;
+        expectedFormula: string;
+        expectedAnswer: string;
+        topic: string;
+      }> = data.questions || [];
+
+      if (qs.length > 0) {
+        setQuestionCount(qs.length);
+        setQuestionTexts(qs.map((q) => q.questionText));
+        setQuestionMarks(
+          qs.map((q) => (q.maximumMarks !== null ? String(q.maximumMarks) : ""))
+        );
+        setMarksExtractedFlags(
+          qs.map((q) => Boolean(q.marksFoundInSheet && q.maximumMarks !== null))
+        );
+        setMarksMissingFlags(qs.map((q) => q.maximumMarks === null));
+        setExpectedFormulas(qs.map((q) => q.expectedFormula || ""));
+        setOptionalAnswers(qs.map((q) => q.expectedAnswer || ""));
+
+        if (!topic && qs[0]?.topic) {
+          setTopic(qs[0].topic);
+        }
+
+        const sumExtracted = qs.reduce((acc, q) => acc + (q.maximumMarks ?? 0), 0);
+        if (data.detectedTotalMarks) {
+          setTotalMarks(data.detectedTotalMarks);
+        } else if (sumExtracted > 0 && qs.every((q) => q.maximumMarks !== null)) {
+          setTotalMarks(sumExtracted);
+        }
+      }
+    } catch {
+      setError("Network error while extracting question sheet.");
+    }
+    setExtractingQuestions(false);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (files.length === 0) return;
+    setError("");
+
+    const missingIdx = questionMarks.findIndex((m) => !m || Number(m) <= 0);
+    if (missingIdx !== -1) {
+      setError(
+        `Please enter marks for Question ${missingIdx + 1} (no marks were found on the sheet for this question).`
+      );
+      return;
+    }
+
+    setBusy(true);
+    const numericMarks = questionMarks.map((m) => Number(m));
+    const computedTotal = numericMarks.reduce((a, b) => a + b, 0);
+
+    try {
+      const form = new FormData();
+      form.append("totalMarks", String(computedTotal > 0 ? computedTotal : totalMarks));
+      form.append("questionCount", String(questionCount));
+      form.append("topic", topic);
+      form.append("checkingMode", checkingMode);
+      form.append("questionMarks", JSON.stringify(numericMarks));
+      form.append("questionTexts", JSON.stringify(questionTexts));
+      form.append("expectedFormulas", JSON.stringify(expectedFormulas));
+      form.append("optionalAnswers", JSON.stringify(optionalAnswers));
+      for (const f of files) {
+        form.append("files", f);
+      }
+
+      const res = await fetch("/api/examiner/quick-check", {
+        method: "POST",
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Quick check failed");
+        setBusy(false);
+        return;
+      }
+
+      if (data.answerSheets?.length === 1) {
+        router.push(`/examiner/evaluation/${data.answerSheets[0].id}`);
+      } else {
+        router.push(`/examiner/exams/${data.examId}/results`);
+      }
+    } catch {
+      setError("Network error during quick paper check.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AppShell
+      role="EXAMINER"
+      title="Quick Paper Check"
+      subtitle="Upload answer sheet(s) + optional question sheet — AI extracts questions, marks (if present), and scores every question"
+    >
+      <div className="max-w-3xl bg-white rounded-xl border border-[#E4E8ED] p-8 space-y-6">
+        {error && (
+          <div className="rounded-lg border border-[#F4C2C2] bg-[#FCECEC] px-3.5 py-2.5 text-xs font-medium text-[#D94B4B]">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-6">
+          {/* Optional Question Sheet Upload */}
+          <div className="rounded-xl border border-[#E4E8ED] bg-[#F7F8FA] p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#17212B]">
+                <FileText className="h-4 w-4 text-[#1E293B]" />
+                Optional: Upload Question Sheet (if questions are not on the answer sheet)
+              </div>
+              <span className="text-[11px] font-mono-tech text-[#697586]">
+                Auto-extracts questions &amp; marks
+              </span>
+            </div>
+
+            <label className="flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-[#CBD5E1] hover:border-[#1E293B] bg-white px-4 py-3.5 text-xs font-semibold text-[#17212B] cursor-pointer">
+              <Sparkles className="h-4 w-4 text-[#1E293B]" />
+              {extractingQuestions
+                ? "Extracting questions & marks..."
+                : questionSheetName
+                ? `Question Sheet: ${questionSheetName} (click to replace)`
+                : "Attach Question Sheet (PDF, DOC/DOCX, or Picture)"}
+              <input
+                type="file"
+                accept=".jpg,.jpeg,.png,.pdf,.doc,.docx"
+                className="hidden"
+                disabled={extractingQuestions}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleQuestionSheetUpload(f);
+                }}
+              />
+            </label>
+          </div>
+
+          {/* Answer Sheet Upload */}
+          <div>
+            <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+              Upload Student Answer Sheet(s) — PDF, DOC/DOCX, or Picture (JPG, PNG)
+            </label>
+            <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#E4E8ED] hover:border-[#1E293B] bg-[#F7F8FA] p-7 cursor-pointer transition-colors">
+              <Upload className="h-6 w-6 text-[#1E293B] mb-2" />
+              <span className="text-sm font-semibold text-[#17212B]">
+                {files.length > 0
+                  ? `${files.length} answer sheet(s) selected`
+                  : "Drop or choose student answer sheet(s)"}
+              </span>
+              {files.length > 0 && (
+                <span className="text-xs text-[#697586] mt-1 text-center">
+                  {files.map((f) => f.name).join(", ")}
+                </span>
+              )}
+              <input
+                type="file"
+                multiple
+                accept=".jpg,.jpeg,.png,.pdf,.doc,.docx"
+                className="hidden"
+                onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+              />
+            </label>
+          </div>
+
+          {/* Core Quick Check Config */}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+                Total Marks
+              </label>
+              <input
+                type="number"
+                min={1}
+                required
+                value={totalMarks}
+                onChange={(e) => setTotalMarks(Number(e.target.value))}
+                className="w-full rounded-lg border border-[#E4E8ED] px-3 py-2 text-sm font-mono-tech"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+                How Many Questions
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={25}
+                required
+                value={questionCount}
+                onChange={(e) => syncQuestionArrays(Number(e.target.value), totalMarks)}
+                className="w-full rounded-lg border border-[#E4E8ED] px-3 py-2 text-sm font-mono-tech"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+                Topic Name <span className="text-[#697586] font-normal">(Optional)</span>
+              </label>
+              <input
+                type="text"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                placeholder="e.g., Newtonian Mechanics"
+                className="w-full rounded-lg border border-[#E4E8ED] px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#17212B] mb-1.5">
+                Checking Mode
+              </label>
+              <select
+                value={checkingMode}
+                onChange={(e) => setCheckingMode(e.target.value as "STRICT" | "BALANCED" | "LENIENT")}
+                className="w-full rounded-lg border border-[#E4E8ED] px-3 py-2 text-sm bg-white"
+              >
+                <option value="STRICT">Strict</option>
+                <option value="BALANCED">Balanced</option>
+                <option value="LENIENT">Lenient</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Per-Question Marks, Extracted Text & Optional Answer */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-bold text-[#17212B]">
+                Questions, Marks &amp; Optional Reference Answers
+              </div>
+              <button
+                type="button"
+                onClick={distributeEvenly}
+                className="text-xs font-semibold text-[#1E293B] hover:underline cursor-pointer"
+              >
+                Auto-split {totalMarks} marks evenly
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {Array.from({ length: questionCount }, (_, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-lg border border-[#E4E8ED] bg-[#F7F8FA] p-3.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono-tech font-bold text-[#17212B]">
+                      Question {idx + 1}
+                    </span>
+                    {marksExtractedFlags[idx] && (
+                      <StatusBadge variant="success">Marks extracted from sheet</StatusBadge>
+                    )}
+                    {marksMissingFlags[idx] && (
+                      <StatusBadge variant="warning">Marks missing in sheet — enter marks</StatusBadge>
+                    )}
+                  </div>
+
+                  {questionTexts[idx] && (
+                    <input
+                      type="text"
+                      value={questionTexts[idx]}
+                      onChange={(e) => {
+                        const copy = [...questionTexts];
+                        copy[idx] = e.target.value;
+                        setQuestionTexts(copy);
+                      }}
+                      placeholder="Extracted question text"
+                      className="w-full rounded-lg border border-[#E4E8ED] bg-white px-3 py-1.5 text-xs"
+                    />
+                  )}
+
+                  <div className="grid sm:grid-cols-12 gap-3 items-center">
+                    <div className="sm:col-span-4">
+                      <input
+                        type="number"
+                        min={0.5}
+                        step="0.5"
+                        required
+                        value={questionMarks[idx] ?? ""}
+                        onChange={(e) => {
+                          const copy = [...questionMarks];
+                          copy[idx] = e.target.value;
+                          setQuestionMarks(copy);
+                          if (Number(e.target.value) > 0) {
+                            const mCopy = [...marksMissingFlags];
+                            mCopy[idx] = false;
+                            setMarksMissingFlags(mCopy);
+                          }
+                        }}
+                        placeholder="Enter marks *"
+                        className={`w-full rounded-lg border bg-white px-3 py-1.5 text-xs font-mono-tech ${
+                          marksMissingFlags[idx] && !questionMarks[idx]
+                            ? "border-[#D89532]"
+                            : "border-[#E4E8ED]"
+                        }`}
+                      />
+                    </div>
+                    <div className="sm:col-span-8">
+                      <input
+                        type="text"
+                        value={optionalAnswers[idx] ?? ""}
+                        onChange={(e) => {
+                          const copy = [...optionalAnswers];
+                          copy[idx] = e.target.value;
+                          setOptionalAnswers(copy);
+                        }}
+                        placeholder="Optional expected answer (e.g., 5 m/s^2)"
+                        className="w-full rounded-lg border border-[#E4E8ED] bg-white px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy || files.length === 0}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#1E293B] hover:bg-[#0F172A] disabled:opacity-60 px-5 py-3 text-sm font-semibold text-white cursor-pointer"
+          >
+            <Sparkles className="h-4 w-4" />
+            {busy ? "AI Checking & Scoring Paper..." : "Check & Score Paper with AI"}
+          </button>
+        </form>
+      </div>
+    </AppShell>
+  );
+}

@@ -1,0 +1,333 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// 1. users
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         String   // "STUDENT" | "EXAMINER"
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  studentProfile  StudentProfile?
+  examinerProfile ExaminerProfile?
+  auditLogs       AuditLog[]       @relation("ExaminerAuditLogs")
+
+  @@map("users")
+}
+
+// 2. student_profiles
+model StudentProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique @map("user_id")
+  rollNumber      String?  @map("roll_number")
+  gradeLevel      String?  @map("grade_level")
+  targetSubject   String   @default("Newtonian Mechanics") @map("target_subject")
+  preferredMode   String   @default("BALANCED") @map("preferred_mode")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studentExams       StudentExam[]
+  answerSheets       AnswerSheet[]
+  submissions        StudentSubmission[]
+  mistakeProfiles    MistakeProfile[]
+
+  @@map("student_profiles")
+}
+
+// 3. examiner_profiles
+model ExaminerProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique @map("user_id")
+  department  String?
+  institution String?
+  defaultMode String   @default("BALANCED") @map("default_mode")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exams Exam[]
+
+  @@map("examiner_profiles")
+}
+
+// 4. checking_modes
+model CheckingModeConfig {
+  id                       String  @id @default(cuid())
+  mode                     String  @unique // "STRICT" | "BALANCED" | "LENIENT"
+  label                    String
+  description              String
+  requireUnits             Boolean @map("require_units")
+  penalizeMissingSteps     Boolean @map("penalize_missing_steps")
+  allowAlternativeMethods  Boolean @map("allow_alternative_methods")
+  rewardPartialReasoning   Boolean @map("reward_partial_reasoning")
+  penalizePresentation     Boolean @map("penalize_presentation")
+  preventRepeatedDeductions Boolean @map("prevent_repeated_deductions")
+  calculationPartialFactor Float   @default(0.5) @map("calculation_partial_factor")
+  unitPartialFactor        Float   @default(0.0) @map("unit_partial_factor")
+
+  @@map("checking_modes")
+}
+
+// 5. exams
+model Exam {
+  id                  String   @id @default(cuid())
+  examinerId          String   @map("examiner_id")
+  title               String
+  subject             String   @default("Physics - Newtonian Mechanics")
+  batch               String?
+  description         String?
+  examDate            DateTime @default(now()) @map("exam_date")
+  totalMarks          Float    @map("total_marks")
+  checkingMode        String   @default("BALANCED") @map("checking_mode")
+  negativeMarking     Boolean  @default(false) @map("negative_marking")
+  negativeMarkFraction Float   @default(0.25) @map("negative_mark_fraction")
+  roundingTolerance   Float    @default(0.02) @map("rounding_tolerance")
+  status              String   @default("DRAFT") // "DRAFT" | "ACTIVE" | "COMPLETED"
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  examiner     ExaminerProfile @relation(fields: [examinerId], references: [id], onDelete: Cascade)
+  questions    ExamQuestion[]
+  studentExams StudentExam[]
+  answerSheets AnswerSheet[]
+
+  @@map("exams")
+}
+
+// 6. exam_questions
+model ExamQuestion {
+  id                 String  @id @default(cuid())
+  examId             String  @map("exam_id")
+  questionNumber     Int     @map("question_number")
+  questionText       String  @map("question_text")
+  maximumMarks       Float   @map("maximum_marks")
+  expectedAnswer     String  @map("expected_answer")
+  expectedFormula    String  @map("expected_formula")
+  expectedStepsJson  String  @default("[]") @map("expected_steps_json")
+  alternativeMethods String  @default("[]") @map("alternative_methods")
+  topic              String  @default("Newtonian Mechanics")
+  difficulty         String  @default("MEDIUM")
+
+  exam            Exam             @relation(fields: [examId], references: [id], onDelete: Cascade)
+  rubrics         MarkingRubric[]
+  questionAnswers QuestionAnswer[]
+
+  @@unique([examId, questionNumber])
+  @@map("exam_questions")
+}
+
+// 7. marking_rubrics
+model MarkingRubric {
+  id               String @id @default(cuid())
+  questionId       String @map("question_id")
+  criterionName    String @map("criterion_name") // e.g., Formula, Substitution, Calculation, Final Answer, Units, Explanation
+  description      String
+  maximumMarks     Float  @map("maximum_marks")
+  expectedEvidence String @map("expected_evidence")
+
+  question ExamQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@map("marking_rubrics")
+}
+
+// 8. students_exams
+model StudentExam {
+  id         String   @id @default(cuid())
+  studentId  String   @map("student_id")
+  examId     String   @map("exam_id")
+  status     String   @default("ASSIGNED") // "ASSIGNED" | "SUBMITTED" | "EVALUATED" | "APPROVED"
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  exam    Exam           @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, examId])
+  @@map("students_exams")
+}
+
+// 9. answer_sheets
+model AnswerSheet {
+  id             String   @id @default(cuid())
+  examId         String   @map("exam_id")
+  studentId      String   @map("student_id")
+  filePath       String   @map("file_path")
+  processedPath  String?  @map("processed_path")
+  originalName   String   @map("original_name")
+  mimeType       String   @map("mime_type")
+  fileSize       Int      @map("file_size")
+  pageCount      Int?     @map("page_count")
+  status         String   @default("UPLOADED") // "UPLOADED" | "PROCESSING" | "EVALUATED" | "APPROVED"
+  uploadedAt     DateTime @default(now()) @map("uploaded_at")
+
+  exam            Exam             @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student         StudentProfile   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  questionAnswers QuestionAnswer[]
+
+  @@map("answer_sheets")
+}
+
+// 10. question_answers
+model QuestionAnswer {
+  id                String  @id @default(cuid())
+  answerSheetId     String  @map("answer_sheet_id")
+  questionId        String  @map("question_id")
+  pageNumber        Int     @default(1) @map("page_number")
+  extractedText     String  @map("extracted_text")
+  extractedStepsJson String @default("[]") @map("extracted_steps_json")
+  ocrConfidence     Float   @default(0.0) @map("ocr_confidence")
+  croppedImagePath  String? @map("cropped_image_path")
+  boundingBoxJson   String? @map("bounding_box_json")   // OCR-detected question region on pageNumber (0..100 %)
+  pageSource        String  @default("OCR") @map("page_source") // "OCR" | "EXAMINER"
+  anchorText        String? @map("anchor_text")          // question label text the OCR anchored on
+
+  answerSheet       AnswerSheet        @relation(fields: [answerSheetId], references: [id], onDelete: Cascade)
+  question          ExamQuestion       @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  evaluationResult  EvaluationResult?
+
+  @@unique([answerSheetId, questionId])
+  @@map("question_answers")
+}
+
+// 11. evaluation_results
+model EvaluationResult {
+  id                    String   @id @default(cuid())
+  questionAnswerId      String?  @unique @map("question_answer_id")
+  studentSubmissionId   String?  @unique @map("student_submission_id")
+  aiAwardedMarks        Float    @map("ai_awarded_marks")
+  examinerAdjustedMarks Float?   @map("examiner_adjusted_marks")
+  finalApprovedMarks    Float?   @map("final_approved_marks")
+  maximumMarks          Float    @map("maximum_marks")
+  checkingMode          String   @map("checking_mode")
+  aiConfidence          Float    @map("ai_confidence")
+  evaluationExplanation String   @map("evaluation_explanation")
+  firstErrorStep        Int?     @map("first_error_step")
+  sympyVerified         Boolean  @default(false) @map("sympy_verified")
+  unitVerified          Boolean  @default(false) @map("unit_verified")
+  requiresManualReview  Boolean  @default(false) @map("requires_manual_review")
+  status                String   @default("PENDING") // "PENDING" | "NEEDS_REVIEW" | "REVIEWED" | "APPROVED"
+  examinerApproved      Boolean  @default(false) @map("examiner_approved")
+  examinerComment       String?  @map("examiner_comment")
+  stepsAnalysisJson     String   @default("[]") @map("steps_analysis_json")
+  verificationJson      String   @default("{}") @map("verification_json")
+  reviewReasonsJson     String   @default("[]") @map("review_reasons_json")
+  autoGraded            Boolean  @default(true) @map("auto_graded")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  questionAnswer    QuestionAnswer?      @relation(fields: [questionAnswerId], references: [id], onDelete: Cascade)
+  studentSubmission StudentSubmission?   @relation(fields: [studentSubmissionId], references: [id], onDelete: Cascade)
+  criteria          EvaluationCriterion[]
+  detectedErrors    DetectedError[]
+  auditLogs         AuditLog[]
+
+  @@map("evaluation_results")
+}
+
+// 12. evaluation_criteria
+model EvaluationCriterion {
+  id            String  @id @default(cuid())
+  evaluationId  String  @map("evaluation_id")
+  criterionName String  @map("criterion_name")
+  maximumMarks  Float   @map("maximum_marks")
+  awardedMarks  Float   @map("awarded_marks")
+  status        String  // "MET" | "PARTIAL" | "MISSED"
+  explanation   String
+
+  evaluation EvaluationResult @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+
+  @@map("evaluation_criteria")
+}
+
+// 13. detected_errors
+model DetectedError {
+  id             String  @id @default(cuid())
+  evaluationId   String  @map("evaluation_id")
+  errorCategory  String  @map("error_category") // SIGN_ERROR | UNIT_ERROR | FORMULA_ERROR | CALCULATION_ERROR | VECTOR_ERROR | CONCEPTUAL_ERROR | DIAGRAM_ERROR
+  stepNumber     Int     @map("step_number")
+  isFirstError   Boolean @default(false) @map("is_first_error")
+  isPropagated   Boolean @default(false) @map("is_propagated")
+  studentWork    String  @map("student_work")
+  correctWork    String  @map("correct_work")
+  explanation    String
+  severity       String  @default("MEDIUM") // "LOW" | "MEDIUM" | "HIGH"
+
+  evaluation EvaluationResult @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+
+  @@map("detected_errors")
+}
+
+// 14. student_submissions
+model StudentSubmission {
+  id                 String   @id @default(cuid())
+  studentId          String   @map("student_id")
+  topic              String   @default("Newtonian Mechanics")
+  problemStatement   String?  @map("problem_statement")
+  imagePath          String   @map("image_path")
+  processedImagePath String?  @map("processed_image_path")
+  checkingMode       String   @default("BALANCED") @map("checking_mode")
+  extractedStepsJson String   @default("[]") @map("extracted_steps_json")
+  ocrConfirmed       Boolean  @default(false) @map("ocr_confirmed")
+  status             String   @default("UPLOADED") // "UPLOADED" | "EXTRACTED" | "ANALYZED"
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  student          StudentProfile    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  evaluationResult EvaluationResult?
+
+  @@map("student_submissions")
+}
+
+// 15. mistake_profiles
+model MistakeProfile {
+  id            String   @id @default(cuid())
+  studentId     String   @map("student_id")
+  errorCategory String   @map("error_category")
+  topic         String   @default("Newtonian Mechanics")
+  errorCount    Int      @default(0) @map("error_count")
+  opportunities Int      @default(0)
+  lastOccurred  DateTime @default(now()) @map("last_occurred")
+
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, errorCategory, topic])
+  @@map("mistake_profiles")
+}
+
+// 16. practice_questions
+model PracticeQuestion {
+  id              String @id @default(cuid())
+  topic           String
+  targetCategory  String @map("target_category")
+  difficulty      String @default("MEDIUM")
+  title           String
+  questionText    String @map("question_text")
+  expectedFormula String @map("expected_formula")
+  expectedAnswer  String @map("expected_answer")
+  hint            String
+
+  @@map("practice_questions")
+}
+
+// 17. audit_logs
+model AuditLog {
+  id             String   @id @default(cuid())
+  evaluationId   String   @map("evaluation_id")
+  examinerUserId String   @map("examiner_user_id")
+  action         String   // "ADJUST_MARKS" | "APPROVE_QUESTION" | "ADD_COMMENT" | "RE_EVALUATE"
+  previousMarks  Float?   @map("previous_marks")
+  newMarks       Float?   @map("new_marks")
+  reason         String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  evaluation EvaluationResult @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  examiner   User             @relation("ExaminerAuditLogs", fields: [examinerUserId], references: [id], onDelete: Cascade)
+
+  @@map("audit_logs")
+}

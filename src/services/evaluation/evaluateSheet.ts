@@ -1,0 +1,204 @@
+import fs from "fs/promises";
+import { prisma } from "@/lib/prisma";
+import { resolveStoragePath } from "@/lib/storage";
+import { countPdfPages } from "@/lib/pdf";
+import { runFullEvaluationPipeline } from "@/services/ai/pipeline";
+import { extractAllQuestionsFromSheet, extractHandwrittenSolution } from "@/services/ai/extract";
+import { detectParts } from "@/services/ai/rubric";
+import type { CheckingMode } from "@/types";
+
+export interface EvaluateOptions {
+  overrideMode?: CheckingMode;
+  /** Re-grade questions the examiner already approved (default: keep approved results untouched). */
+  force?: boolean;
+  /** Only (re)evaluate these question numbers. */
+  onlyQuestionNumbers?: number[];
+}
+
+export async function evaluateAnswerSheetById(
+  answerSheetId: string,
+  optionsOrMode?: EvaluateOptions | CheckingMode
+) {
+  const options: EvaluateOptions =
+    typeof optionsOrMode === "string" ? { overrideMode: optionsOrMode } : (optionsOrMode ?? {});
+
+  const sheet = await prisma.answerSheet.findUnique({
+    where: { id: answerSheetId },
+    include: {
+      exam: {
+        include: {
+          questions: { orderBy: { questionNumber: "asc" }, include: { rubrics: true } },
+        },
+      },
+      questionAnswers: { include: { evaluationResult: true } },
+    },
+  });
+  if (!sheet) throw new Error("Answer sheet not found");
+
+  const checkingMode = (options.overrideMode ?? sheet.exam.checkingMode) as CheckingMode;
+  const absolutePath = resolveStoragePath(sheet.filePath);
+
+  // Page count lets us validate / clamp the OCR page mapping.
+  let pageCount = sheet.pageCount;
+  if (pageCount == null && sheet.mimeType === "application/pdf") {
+    pageCount = countPdfPages(await fs.readFile(absolutePath));
+  } else if (pageCount == null && sheet.mimeType.startsWith("image/")) {
+    pageCount = 1;
+  }
+
+  await prisma.answerSheet.update({ where: { id: sheet.id }, data: { status: "PROCESSING", pageCount } });
+
+  try {
+    const approvedQuestionIds = new Set(
+      sheet.questionAnswers.filter((qa) => qa.evaluationResult?.examinerApproved).map((qa) => qa.questionId)
+    );
+    const targets = sheet.exam.questions.filter((q) => {
+      if (options.onlyQuestionNumbers && !options.onlyQuestionNumbers.includes(q.questionNumber)) return false;
+      if (!options.force && approvedQuestionIds.has(q.id)) return false;
+      return true;
+    });
+
+    const skippedApproved = sheet.exam.questions.length - targets.length;
+    const evaluatedQuestions = [];
+
+    if (targets.length > 0) {
+      // ONE vision call for all questions: yields the exact page + region of each answer.
+      const batch = await extractAllQuestionsFromSheet({
+        filePath: absolutePath,
+        questions: targets.map((q) => ({ questionNumber: q.questionNumber, questionText: q.questionText })),
+      });
+
+      // The batch call can truncate long answers. If a labelled part of the question is missing
+      // from the transcription, re-read that question on its own and keep the fuller result.
+      for (const q of targets) {
+        const expectedParts = detectParts(q.questionText);
+        const got = batch.get(q.questionNumber);
+        if (expectedParts.length < 2 || !got) continue;
+        const text = got.steps.map((s) => s.content).join(" ").toLowerCase();
+        const missing = expectedParts.filter((p) => !text.includes(`(${p})`));
+        if (missing.length === 0) continue;
+        const single = await extractHandwrittenSolution({
+          imagePath: absolutePath,
+          questionContext: q.questionText,
+          questionNumber: q.questionNumber,
+        });
+        const singleText = single.steps.map((s) => s.content).join(" ").toLowerCase();
+        const stillMissing = expectedParts.filter((p) => !singleText.includes(`(${p})`));
+        if (stillMissing.length < missing.length) batch.set(q.questionNumber, single);
+      }
+
+      for (const q of targets) {
+        const pipelineRes = await runFullEvaluationPipeline({
+          imageAbsolutePath: absolutePath,
+          questionText: q.questionText,
+          expectedFormula: q.expectedFormula,
+          expectedAnswer: q.expectedAnswer,
+          maximumMarks: q.maximumMarks,
+          subject: sheet.exam.subject,
+          checkingMode,
+          rubrics: q.rubrics.map((r) => ({
+            criterionName: r.criterionName,
+            maximumMarks: r.maximumMarks,
+            expectedEvidence: r.expectedEvidence,
+            description: r.description,
+          })),
+          preExtracted: batch.get(q.questionNumber),
+          questionNumber: q.questionNumber,
+          pageCount,
+          negativeMarking: sheet.exam.negativeMarking,
+          negativeMarkFraction: sheet.exam.negativeMarkFraction,
+          roundingTolerance: sheet.exam.roundingTolerance,
+        });
+
+        const existingQa = sheet.questionAnswers.find((qa) => qa.questionId === q.id);
+        // An examiner's manual page correction survives re-evaluation.
+        const keepExaminerPage = existingQa?.pageSource === "EXAMINER";
+        const qaData = {
+          pageNumber: keepExaminerPage ? existingQa!.pageNumber : pipelineRes.pageNumber,
+          pageSource: keepExaminerPage ? "EXAMINER" : "OCR",
+          boundingBoxJson: pipelineRes.questionBbox ? JSON.stringify(pipelineRes.questionBbox) : null,
+          anchorText: pipelineRes.anchorText ?? null,
+          extractedText: pipelineRes.steps.map((s) => s.content).join("\n"),
+          extractedStepsJson: JSON.stringify(pipelineRes.steps),
+          ocrConfidence: pipelineRes.ocrConfidence,
+          croppedImagePath: pipelineRes.processedRelativePath,
+        };
+
+        const evaluation = await prisma.$transaction(async (tx) => {
+          const qa = existingQa
+            ? await tx.questionAnswer.update({ where: { id: existingQa.id }, data: qaData })
+            : await tx.questionAnswer.create({ data: { answerSheetId: sheet.id, questionId: q.id, ...qaData } });
+
+          // The audit trail of a previous evaluation is part of the record: only the AI output is replaced.
+          await tx.evaluationResult.deleteMany({ where: { questionAnswerId: qa.id } });
+
+          const reasons = pipelineRes.scoring.reviewReasons;
+          return tx.evaluationResult.create({
+            data: {
+              questionAnswerId: qa.id,
+              aiAwardedMarks: pipelineRes.scoring.awardedMarks,
+              maximumMarks: pipelineRes.scoring.maximumMarks,
+              checkingMode,
+              aiConfidence: pipelineRes.analysis.confidence,
+              evaluationExplanation: pipelineRes.analysis.summary_explanation,
+              firstErrorStep: pipelineRes.analysis.first_error_step,
+              sympyVerified: pipelineRes.mathVerification.sympy_verified,
+              unitVerified: pipelineRes.mathVerification.unit_verified,
+              requiresManualReview: pipelineRes.scoring.requiresManualReview,
+              autoGraded: pipelineRes.autoGraded,
+              status: pipelineRes.scoring.requiresManualReview ? "NEEDS_REVIEW" : "PENDING",
+              examinerApproved: false,
+              stepsAnalysisJson: JSON.stringify(pipelineRes.analysis.steps),
+              verificationJson: JSON.stringify(pipelineRes.mathVerification),
+              reviewReasonsJson: JSON.stringify([...reasons, ...pipelineRes.guardNotes]),
+              criteria: {
+                create: pipelineRes.scoring.scoredCriteria.map((c) => ({
+                  criterionName: c.criterionName,
+                  maximumMarks: c.maximumMarks,
+                  awardedMarks: c.awardedMarks,
+                  status: c.evidenceStatus,
+                  explanation: c.explanation,
+                })),
+              },
+              detectedErrors: {
+                create: pipelineRes.analysis.detected_errors.map((e) => ({
+                  errorCategory: e.error_category,
+                  stepNumber: e.step_number,
+                  isFirstError: e.is_first_error,
+                  isPropagated: e.is_propagated,
+                  studentWork: e.student_work,
+                  correctWork: e.correct_work,
+                  explanation: e.explanation,
+                  severity: e.severity,
+                })),
+              },
+            },
+            include: { criteria: true, detectedErrors: true },
+          });
+        });
+
+        evaluatedQuestions.push({ questionId: q.id, questionNumber: q.questionNumber, evaluation });
+      }
+    }
+
+    const finalStatus = await sheetStatusFromQuestions(sheet.id);
+    await prisma.answerSheet.update({ where: { id: sheet.id }, data: { status: finalStatus } });
+    await prisma.studentExam.updateMany({
+      where: { studentId: sheet.studentId, examId: sheet.examId },
+      data: { status: finalStatus },
+    });
+
+    return { answerSheetId: sheet.id, checkingMode, evaluatedQuestions, skippedApproved };
+  } catch (err) {
+    // Never leave a sheet stuck in PROCESSING.
+    await prisma.answerSheet.update({ where: { id: sheet.id }, data: { status: "UPLOADED" } }).catch(() => undefined);
+    throw err;
+  }
+}
+
+async function sheetStatusFromQuestions(sheetId: string): Promise<"EVALUATED" | "APPROVED"> {
+  const qas = await prisma.questionAnswer.findMany({ where: { answerSheetId: sheetId }, include: { evaluationResult: true } });
+  const allApproved = qas.length > 0 && qas.every((qa) => qa.evaluationResult?.examinerApproved);
+  return allApproved ? "APPROVED" : "EVALUATED";
+}
+

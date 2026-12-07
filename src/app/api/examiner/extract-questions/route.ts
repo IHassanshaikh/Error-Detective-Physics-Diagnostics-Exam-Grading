@@ -1,0 +1,33 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth";
+import { saveUploadedFile } from "@/lib/storage";
+import { extractQuestionsFromPaper } from "@/services/ai/extractQuestions";
+
+export async function POST(req: NextRequest) {
+  try {
+    await requireAuth("EXAMINER");
+    const formData = await req.formData();
+    const file = formData.get("file");
+
+    if (!(file instanceof File)) {
+      return NextResponse.json(
+        { error: "Please attach a question sheet (PDF, DOC/DOCX, JPG, or PNG)." },
+        { status: 400 }
+      );
+    }
+
+    const saved = await saveUploadedFile(file, "extractedImages");
+    const result = await extractQuestionsFromPaper(saved.absolutePath);
+
+    return NextResponse.json({
+      fileName: saved.originalName,
+      ...result,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    console.error("Extract questions error:", err);
+    return NextResponse.json({ error: msg || "Question extraction failed" }, { status: 400 });
+  }
+}

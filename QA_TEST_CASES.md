@@ -1,6 +1,6 @@
 # QA Test Cases
 
-Env: **LIVE** = https://examchecker.vercel.app (pre-deploy baseline) · **LOCAL** = local production build (`next build && next start`) or dev server · **UNIT** = automated tests.
+Env: **LIVE** = https://examchecker.vercel.app (baseline before deploy, re-tested after deploy of `971e5f1` on 2026-12-07) · **LOCAL** = local production build (`next build && next start`) or dev server · **UNIT** = automated tests.
 
 | ID | Feature | Scenario | Test data | Expected | Actual | Status | Sev |
 |---|---|---|---|---|---|---|---|
@@ -9,16 +9,16 @@ Env: **LIVE** = https://examchecker.vercel.app (pre-deploy baseline) · **LOCAL*
 | TC-03 | Auth | Valid examiner login | demo examiner | 200 + HttpOnly Secure cookie | 200, cookie flags correct | PASS | — |
 | TC-04 | Auth | Wrong password | demo email + wrong pw | 401 generic message | 401 "Invalid email or password" | PASS | — |
 | TC-05 | Auth | Empty / malformed credentials | `""`, `' OR 1=1 --@x.com` | 400 | 400 | PASS | — |
-| TC-06 | Auth | Brute force (10 wrong passwords) | same account | 429 after limit | LIVE: all 401 → LOCAL after fix: 429 from 9th, correct pw also 429 + Retry-After | FAIL → PASS | P1 |
+| TC-06 | Auth | Brute force (10 wrong passwords) | same account | 429 after limit | LIVE before: all 401 → LIVE after deploy: 401×8 then 429, Retry-After 898 s | FAIL → PASS | P1 |
 | TC-07 | Authz | Anonymous API access | 9 examiner/student/file APIs | 401 | 401 | PASS | — |
 | TC-08 | Authz | Student calls examiner APIs | student cookie | 403 | 403 | PASS | — |
 | TC-09 | Authz | Examiner calls student APIs | examiner cookie | 403 | 403 | PASS | — |
-| TC-10 | Authz | Anonymous opens `/examiner/dashboard` | no cookie | redirect to login | LIVE: 200 (empty shell) → LOCAL: 307 `/login?next=…` | FAIL → PASS | P2 |
-| TC-11 | Authz | Forged session cookie | `ed_session=garbage` | redirect + cookie cleared | 307, cookie cleared | PASS | — |
-| TC-12 | Authz | Student opens examiner page | student cookie | redirect to student dashboard | 307 `/student/dashboard` | PASS | — |
-| TC-13 | Auth | Return to requested page after login | `/login?next=/examiner/evaluation/…` | lands on evaluation page | lands on evaluation page | PASS | — |
+| TC-10 | Authz | Anonymous opens `/examiner/dashboard` | no cookie | redirect to login | LIVE before: 200 (empty shell) → LIVE after: 307 `/login?next=…` on all 13 protected pages | FAIL → PASS | P2 |
+| TC-11 | Authz | Forged session cookie | `ed_session=garbage` | redirect + cookie cleared | LIVE: 307, cookie cleared | PASS | — |
+| TC-12 | Authz | Student opens examiner page | student cookie | redirect to student dashboard | LIVE: 307 `/student/dashboard` | PASS | — |
+| TC-13 | Auth | Return to requested page after login | `/login?next=/examiner/evaluation/…` | lands on evaluation page | lands on evaluation page (LOCAL prod build) | PASS | — |
 | TC-14 | Security | Path traversal via file API | `/api/files/../../etc/passwd` | blocked | 403 | PASS | — |
-| TC-15 | Security | Security headers | `/` | nosniff, frame, referrer, CSP | LIVE: only HSTS → LOCAL: all present, no X-Powered-By | FAIL → PASS | P2 |
+| TC-15 | Security | Security headers | `/` | nosniff, frame, referrer, CSP | LIVE before: only HSTS → LIVE after: all present, no X-Powered-By | FAIL → PASS | P2 |
 | TC-16 | Security | Examiner reads other examiner's file | foreign file path | 403 | 403 (code + fixed IDOR) | PASS | P1 |
 | TC-17 | Exam | Extract questions from question-paper PDF | 6-question probability paper | 6 questions, marks 5/5/4/6/6/4 | exactly that, total 30 | PASS | — |
 | TC-18 | Exam | Create exam + save extracted questions | above | 201, rubrics sum to marks | 201; sums exact | PASS | — |

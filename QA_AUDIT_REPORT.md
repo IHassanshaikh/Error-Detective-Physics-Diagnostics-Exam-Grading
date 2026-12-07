@@ -94,5 +94,14 @@ See `QA_FIX_LOG.md` for every fix. Remaining known issues: S9–S12, ephemeral p
 ## 15. External dependencies / blockers
 Gemini API key & quota; hosted Python verification engine; a persistent database for production; Redis for global rate limiting.
 
+## Post-deploy live verification (2026-12-07, commit `971e5f1`)
+Deployed by fast-forwarding `main` to `qa/audit-fixes`; Vercel served the new build ~90 s after push.
+- 13 protected pages → 307 `/login?next=…` when signed out; forged cookie → redirect + cookie cleared; student on examiner page → `/student/dashboard`. **PASS**
+- Public pages 200, unknown route 404, all APIs 401/403 as before (no regressions). **PASS**
+- Security headers present, `X-Powered-By` gone. **PASS**
+- Login rate limit: 8×401 then 429 (Retry-After ≈ 15 min). **PASS** (probe used a non-existent address; the older crawl script also probed the demo examiner account, which therefore stays locked on that serverless instance for up to 15 min — expected behaviour, self-clears).
+- `/api/health`: `db connected`, `dbMode temporary-sqlite`, Gemini & Python engine configured. Reachability of the Python engine from production was **NOT TESTED** (would require running an evaluation, i.e. writing production data).
+- Live write flows (create exam, upload, evaluate) **NOT TESTED** on production by design; covered by the local end-to-end run.
+
 ## 16. Production readiness
 **Demo-ready, not yet production-ready.** Grading correctness and security are substantially improved and verified, but persistent storage, a background job queue for evaluation, a reachable verification engine and a broader set of graded sample sheets (wrong / partial / blank answers) are required before real exams.

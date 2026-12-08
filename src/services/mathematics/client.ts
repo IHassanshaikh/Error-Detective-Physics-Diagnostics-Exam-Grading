@@ -17,6 +17,25 @@ function getConfiguredPythonUrl(): string | null {
   return DEFAULT_LOCAL_PYTHON_URL;
 }
 
+/**
+ * Whether the SymPy/Pint engine can actually be used right now (for /api/health).
+ * "unreachable" means PYTHON_ENGINE_URL is set but the service does not answer, so every
+ * answer is graded by the AI alone and flagged for review.
+ */
+export async function mathEngineStatus(): Promise<"reachable" | "local-cli" | "unreachable" | "not-configured"> {
+  const url = getConfiguredPythonUrl();
+  if (url) {
+    try {
+      const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(3000) });
+      if (res.ok) return "reachable";
+    } catch {
+      // fall through
+    }
+  }
+  if (canRunLocalPythonCli()) return "local-cli";
+  return process.env.PYTHON_ENGINE_URL?.trim() ? "unreachable" : "not-configured";
+}
+
 function canRunLocalPythonCli(): boolean {
   if (pythonCliUnavailable) return false;
   // Vercel Node.js serverless functions do not include the Python engine dependencies.

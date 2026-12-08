@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma, hostedDbSource, isPersistentHostedDb, isPostgresDb, isVercelTemporaryDb } from "@/lib/prisma";
 import { isBlobStorageEnabled, isDirectUploadEnabled } from "@/lib/storage";
 import { isAuthSecretConfigured } from "@/lib/auth";
+import { errorCode } from "@/lib/errorCode";
+import { mathEngineStatus } from "@/services/mathematics/client";
 
 export async function GET() {
   let dbOk = true;
@@ -10,12 +12,14 @@ export async function GET() {
     await prisma.user.count();
   } catch (err) {
     dbOk = false;
-    dbError = err instanceof Error ? err.message.slice(0, 300) : "Database check failed";
+    // Code only: the message can contain host names or connection details.
+    dbError = errorCode(err);
   }
 
   const authSecretConfigured = isAuthSecretConfigured();
   const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
   const pythonEngineConfigured = Boolean(process.env.PYTHON_ENGINE_URL?.trim());
+  const mathEngine = await mathEngineStatus();
   const ok = dbOk && authSecretConfigured;
 
   return NextResponse.json(
@@ -32,6 +36,8 @@ export async function GET() {
       authSecretConfigured,
       geminiConfigured,
       pythonEngineConfigured,
+      // "unreachable": answers are AI-graded only and every one is flagged for examiner review.
+      mathEngine,
     },
     { status: ok ? 200 : 503 }
   );

@@ -103,7 +103,8 @@ export default function ExaminerQuickCheckPage() {
       if (qs.length > 0) {
         setQuestionCount(qs.length);
         setQuestionCountInput(String(qs.length));
-        setQuestionTexts(qs.map((q) => q.questionText));
+        // Single-line inputs drop line breaks (gluing "twice.Let"), so join lines with a space.
+        setQuestionTexts(qs.map((q) => q.questionText.replace(/\s*\n+\s*/g, " ").trim()));
         setQuestionMarks(
           qs.map((q) => (q.maximumMarks !== null ? String(q.maximumMarks) : ""))
         );

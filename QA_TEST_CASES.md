@@ -1,6 +1,6 @@
 # QA Test Cases
 
-Env: **LIVE** = https://examchecker.vercel.app (baseline before deploy, re-tested after deploy of `971e5f1` on 2026-12-07) · **LOCAL** = local production build (`next build && next start`) or dev server · **UNIT** = automated tests.
+Env: **LIVE** = https://examchecker.vercel.app (baseline before deploy, re-tested after deploy of `971e5f1` on 2026-12-07; Pass 5 on 2026-12-08/09 up to `5b1b489`) · **LOCAL** = local production build (`next build && next start`) or dev server · **UNIT** = automated tests.
 
 | ID | Feature | Scenario | Test data | Expected | Actual | Status | Sev |
 |---|---|---|---|---|---|---|---|
@@ -43,8 +43,44 @@ Env: **LIVE** = https://examchecker.vercel.app (baseline before deploy, re-teste
 | TC-37 | Review UI | Marks input validation | empty / >max | blocked with message | blocked | PASS | — |
 | TC-38 | Responsive | 375 px examiner pages | 7 pages | no horizontal overflow | none | PASS | — |
 | TC-39 | Responsive | 320/430/768/1024/1366/1920 px | — | — | — | NOT TESTED | — |
-| TC-40 | Student | Submit solution & analysis | — | — | — | NOT TESTED (live write) | — |
+| TC-40 | Student | Submit solution & analysis | sample answer PDF + Q1 text | analysed, stored, visible on dashboard/history/DNA/reports | LIVE before `147ec19`: "Submission failed" (P2024) → after: analysed in 27 s, 10/10, dashboard/history/DNA/reports updated, file served | FAIL → PASS | P0 |
 | TC-41 | AI eval | Blank / irrelevant / poor handwriting / diagram answers | — | — | no sample sheets | BLOCKED | — |
 | TC-42 | Perf | Core Web Vitals | — | — | — | NOT TESTED | — |
-| TC-43 | Data | Persistence across cold starts on Vercel | — | data persists | ephemeral /tmp SQLite | FAIL (BLOCKED: needs hosted DB) | P1 |
+| TC-43 | Data | Persistence across cold starts on Vercel | — | data persists | Supabase Postgres + Vercel Blob connected; records and files visible across requests/instances | FAIL → PASS | P1 |
 | TC-44 | Build | Type-check / lint / build | — | clean | working tree had 4 TS errors → fixed; lint clean; build OK | FAIL → PASS | P0 (deploy blocker) |
+
+## Pass 5 (2026-12-08/09) — automated suite `scripts/qa/api-suite.mjs` + browser runs
+
+Run: `node scripts/qa/api-suite.mjs http://localhost:3100 <dir> --ai` (dir holds `question.pdf`, `answers.pdf`). Final local run: **127/127 PASS**. Rows below group the suite's checks; LIVE rows were run in the browser with the demo accounts.
+
+| ID | Feature | Scenario | Expected | Actual | Env | Status |
+|---|---|---|---|---|---|---|
+| TC-45 | Health | `/api/health` ok, no secrets in body | 200, no URLs/passwords | ok; DB error now code-only | LOCAL, LIVE | PASS |
+| TC-46 | Guard | 4 protected pages signed out | 307 → /login | 307 → /login | LOCAL, LIVE | PASS |
+| TC-47 | Guard | 9 protected APIs signed out | 401 | 401 (GET `/api/uploads` returns only `{enabled}` by design) | LOCAL, LIVE | PASS |
+| TC-48 | Register | bad JSON, empty, bad email, short password, role ADMIN, 1-char name, 41-char roll no. | 400 | 400 | LOCAL (+LIVE invalid case) | PASS |
+| TC-49 | Register | valid student/examiner; duplicate email in other case | 201; 409 | 201; 409 | LOCAL | PASS |
+| TC-50 | Register | 11th registration in an hour | 429 | 429 | LOCAL | PASS |
+| TC-51 | Login | wrong password / unknown user | identical generic 401 | identical | LOCAL, LIVE | PASS |
+| TC-52 | Session | forged JWT; logout clears cookie; `/me` hides hash | 401; cleared; no hash | as expected | LOCAL | PASS |
+| TC-53 | Roles | student → 3 examiner APIs; examiner → 3 student APIs | 403 | 403 | LOCAL | PASS |
+| TC-54 | Exams | 7 invalid create payloads (short title, 0/negative/string/huge marks, bad mode, bad date) | 400 | 400 | LOCAL | PASS |
+| TC-55 | Exams | create, list, patch, invalid status, unknown id, delete | 201/200/400/404/200 | as expected | LOCAL, LIVE (create via UI, delete) | PASS |
+| TC-56 | IDOR | 2nd examiner GET/PATCH/DELETE exam, add/patch/delete question, upload to exam, view evaluation, re-evaluate, approve, page-map, open file | 404/403 | 404/403 everywhere | LOCAL | PASS |
+| TC-57 | Questions | 4 invalid payloads, duplicate number, empty batch | 400/409 | 400/409 | LOCAL | PASS |
+| TC-58 | Uploads | no file, `.txt`, fake PDF/PNG (magic bytes), bad mode, direct upload to another user's prefix | 400 / refused | 400 / refused | LOCAL | PASS |
+| TC-59 | Settings | invalid mode, 1-char subject; role/email mass-assignment | 400; ignored | 400; ignored | LOCAL | PASS |
+| TC-60 | Extraction | sample question paper → questions | 6 questions, 5/5/4/6/6/4 = 30 | as expected (6 s local, 26–37 s live) | LOCAL, LIVE | PASS |
+| TC-61 | Evaluation | sample answer sheet via exam upload | evaluated, per-question marks, pages mapped | 27.5–28.75/30 across runs; pages p1–p3 | LOCAL, LIVE (81 s) | PASS (variance noted) |
+| TC-62 | Review | approve above max / negative / valid; remap page; persisted | 400/400/200/200; stored | as expected | LOCAL, LIVE | PASS |
+| TC-63 | Review | page beyond page count | clamped to last page | clamped | LOCAL | PASS |
+| TC-64 | Files | examiner opens own sheet; other examiner / other student / examiner on student file | 200 PDF; 403 | as expected | LOCAL (+LIVE own) | PASS |
+| TC-65 | Quick Check | question PDF auto-fills 6 Qs/30 marks; answer PDF graded | no 413; evaluated | 27.25/30 in 96 s | LIVE | PASS |
+| TC-66 | Student | problem statement from PDF; multi-question picker | 6 options; chosen Q fills box | as expected | LOCAL, LIVE | PASS (new) |
+| TC-67 | Student | only Q1 solved but 4-part rubric | unanswered parts get 0 | (c),(d) = 0 → 5.5/10 | LOCAL + unit | FAIL → PASS |
+| TC-68 | Student | malformed AI JSON | repaired or re-asked; no raw error shown | unit-tested; raw error no longer reachable | UNIT | FAIL → PASS |
+| TC-69 | Student | delete submission | gone from history/dashboard; DNA counts reversed | reversed (suite Z1b; live after `5b1b489`) | LOCAL, LIVE | FAIL → PASS |
+| TC-70 | Responsive | 23 pages × 1920/1440/1024/768/430/390/375 | no horizontal overflow, no page errors | 161/161 clean (local prod build, same build as live) | LOCAL | PASS |
+| TC-71 | Verification | SymPy engine on production | reachable | "Math verification engine unavailable" on every live answer → all flagged for review | LIVE | FAIL (configuration) |
+| TC-72 | Performance | live API latency | < 1 s | `/api/auth/me` 0.3 s; DB routes 1.2–6.5 s | LIVE | FAIL (configuration) |
+| TC-73 | Consistency | same sheet graded repeatedly | same marks | totals 27.25–28.75; Q1 2.5–5, Q5 3.25–6 | LOCAL, LIVE | FAIL (open) |

@@ -42,6 +42,12 @@ export async function POST(req: NextRequest) {
     const msg = err instanceof Error ? err.message : "";
     if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (msg === "ANSWER_SHEET_FILE_MISSING") {
+      return NextResponse.json(
+        { error: "The uploaded answer sheet file is no longer available on the server. Please upload it again." },
+        { status: 409 }
+      );
+    }
     console.error("Examiner evaluate error:", err);
     return NextResponse.json({ error: "Evaluation failed" }, { status: 500 });
   }

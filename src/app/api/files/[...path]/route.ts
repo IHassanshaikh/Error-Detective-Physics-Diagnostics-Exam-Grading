@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
 import { getCurrentSession, resolveSessionInDatabase } from "@/lib/auth";
-import { getCanonicalRelativeStoragePath, resolveStoragePath } from "@/lib/storage";
+import { getCanonicalRelativeStoragePath, materializeStorageFile, resolveStoragePath } from "@/lib/storage";
 import { isVercelTemporaryDb, prisma } from "@/lib/prisma";
 
 const MIME_MAP: Record<string, string> = {
@@ -87,7 +87,7 @@ export async function GET(
   }
 
   try {
-    const data = await fs.readFile(absPath);
+    const data = await fs.readFile(await materializeStorageFile(canonicalRel));
     const ext = path.extname(absPath).toLowerCase();
     const contentType = MIME_MAP[ext] ?? "application/octet-stream";
 

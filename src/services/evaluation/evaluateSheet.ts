@@ -1,6 +1,6 @@
 import fs from "fs/promises";
 import { prisma } from "@/lib/prisma";
-import { resolveStoragePath } from "@/lib/storage";
+import { materializeStorageFile } from "@/lib/storage";
 import { countPdfPages } from "@/lib/pdf";
 import { runFullEvaluationPipeline } from "@/services/ai/pipeline";
 import { extractAllQuestionsFromSheet, extractHandwrittenSolution } from "@/services/ai/extract";
@@ -36,7 +36,13 @@ export async function evaluateAnswerSheetById(
   if (!sheet) throw new Error("Answer sheet not found");
 
   const checkingMode = (options.overrideMode ?? sheet.exam.checkingMode) as CheckingMode;
-  const absolutePath = resolveStoragePath(sheet.filePath);
+  let absolutePath: string;
+  try {
+    // Pull the sheet from persistent storage if this serverless instance does not have it.
+    absolutePath = await materializeStorageFile(sheet.filePath);
+  } catch {
+    throw new Error("ANSWER_SHEET_FILE_MISSING");
+  }
 
   // Page count lets us validate / clamp the OCR page mapping.
   let pageCount = sheet.pageCount;
@@ -222,3 +228,45 @@ async function sheetStatusFromQuestions(sheetId: string): Promise<"EVALUATED" | 
   return allApproved ? "APPROVED" : "EVALUATED";
 }
 
+
+export interface SheetEvaluationOutcome {
+  answerSheetId: string;
+  ok: boolean;
+  evaluatedQuestionsCount: number;
+  error?: string;
+}
+
+function describeEvaluationError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : "";
+  if (msg === "ANSWER_SHEET_FILE_MISSING") return "The uploaded file is no longer available. Please upload it again.";
+  if (err instanceof Error && err.name === "GeminiUnavailableError") return err.message;
+  return "AI evaluation failed for this sheet. Open it and press Re-evaluate to try again.";
+}
+
+/**
+ * Evaluate several sheets concurrently (bounded) so a batch fits in one serverless request.
+ * One failing sheet never fails the others; it stays UPLOADED and can be re-evaluated.
+ */
+export async function evaluateSheetsConcurrently(
+  answerSheetIds: string[],
+  mode?: CheckingMode,
+  concurrency = 3
+): Promise<SheetEvaluationOutcome[]> {
+  const outcomes: SheetEvaluationOutcome[] = new Array(answerSheetIds.length);
+  let next = 0;
+  async function worker() {
+    while (next < answerSheetIds.length) {
+      const idx = next++;
+      const id = answerSheetIds[idx];
+      try {
+        const result = await evaluateAnswerSheetById(id, mode);
+        outcomes[idx] = { answerSheetId: id, ok: true, evaluatedQuestionsCount: result.evaluatedQuestions.length };
+      } catch (err) {
+        console.error(`Evaluation failed for sheet ${id}:`, err);
+        outcomes[idx] = { answerSheetId: id, ok: false, evaluatedQuestionsCount: 0, error: describeEvaluationError(err) };
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, answerSheetIds.length) }, worker));
+  return outcomes;
+}

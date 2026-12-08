@@ -1,12 +1,9 @@
 import fs from "fs/promises";
 import path from "path";
-import { execFile } from "child_process";
-import { promisify } from "util";
 import { GoogleGenAI } from "@google/genai";
 import { extractedQuestionPaperSchema } from "@/lib/validation";
 import { generateWithGeminiFallback, parseGeminiJson } from "./geminiHelper";
-
-const execFileAsync = promisify(execFile);
+import { readWordDocument, wordContentToParts } from "./wordDocument";
 
 export interface ExtractedQuestionItem {
   questionNumber: number;
@@ -31,35 +28,13 @@ const MIME_BY_EXT: Record<string, string> = {
   ".pdf": "application/pdf",
 };
 
-async function extractDocxText(filePath: string): Promise<string | null> {
-  try {
-    const pyScript = `
-import sys, zipfile, xml.etree.ElementTree as ET
-with zipfile.ZipFile(sys.argv[1]) as z:
-    xml_bytes = z.read("word/document.xml")
-tree = ET.fromstring(xml_bytes)
-texts = [el.text for el in tree.iter() if el.tag.endswith("}t") and el.text]
-print(" ".join(texts))
-`;
-    const { stdout } = await execFileAsync("python", ["-c", pyScript, filePath], {
-      timeout: 8000,
-    });
-    return stdout.trim() || null;
-  } catch {
-    return null;
-  }
-}
-
 export async function extractQuestionsFromPaper(
   filePath: string
 ): Promise<QuestionPaperExtractionResult> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   const ext = path.extname(filePath).toLowerCase();
 
-  let docxText: string | null = null;
-  if (ext === ".docx") {
-    docxText = await extractDocxText(filePath);
-  }
+  const word = ext === ".docx" || ext === ".doc" ? await readWordDocument(filePath) : null;
 
   if (!apiKey) {
     throw new Error("AI question extraction is not configured (GEMINI_API_KEY missing). Add questions manually instead.");
@@ -94,13 +69,11 @@ Return ONLY valid JSON matching:
     const ai = new GoogleGenAI({ apiKey });
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
 
-    if (ext === ".docx") {
-      if (!docxText) {
-        throw new Error("Could not read text from the DOCX question sheet.");
+    if (ext === ".docx" || ext === ".doc") {
+      if (!word) {
+        throw new Error("Could not read the Word question sheet (no text or images found).");
       }
-      parts.push({ text: `${prompt}\n\nQuestion Sheet Text:\n${docxText}` });
-    } else if (ext === ".doc") {
-      throw new Error("Legacy .doc files are not supported. Please upload .docx, PDF or an image.");
+      parts.push(...wordContentToParts(prompt, "question sheet", word));
     } else {
       const mimeType = MIME_BY_EXT[ext] ?? "image/png";
       const fileBytes = await fs.readFile(filePath);

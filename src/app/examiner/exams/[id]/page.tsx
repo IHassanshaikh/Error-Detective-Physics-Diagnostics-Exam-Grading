@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/ui/AppShell";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { readApiJson } from "@/lib/safeFetchJson";
+import { appendUpload } from "@/lib/clientUpload";
 import { Upload, Plus, FileCheck2, FileText, Sparkles, Pencil, Trash2, X } from "lucide-react";
 
 interface Rubric {
@@ -267,7 +268,7 @@ export default function ExamDetailsPage() {
     setExtracting(true);
     try {
       const form = new FormData();
-      form.append("file", file);
+      await appendUpload(form, "file", file);
       const res = await fetch("/api/examiner/extract-questions", {
         method: "POST",
         body: form,
@@ -312,8 +313,8 @@ export default function ExamDetailsPage() {
         })
       );
       setDrafts(mapped);
-    } catch {
-      setExtractError("Network error extracting question sheet.");
+    } catch (err) {
+      setExtractError(err instanceof Error && err.message ? err.message : "Network error extracting question sheet.");
     }
     setExtracting(false);
   }

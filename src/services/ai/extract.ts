@@ -1,7 +1,5 @@
 import fs from "fs/promises";
 import path from "path";
-import { execFile } from "child_process";
-import { promisify } from "util";
 import { GoogleGenAI } from "@google/genai";
 import {
   extractionOutputSchema,
@@ -9,8 +7,7 @@ import {
 } from "@/lib/validation";
 import { generateWithGeminiFallback, parseGeminiJson } from "./geminiHelper";
 import type { ExtractedStep, BoundingBox } from "@/types";
-
-const execFileAsync = promisify(execFile);
+import { readWordDocument, wordContentToParts } from "./wordDocument";
 
 export interface ExtractionResult {
   question_number: number;
@@ -31,25 +28,6 @@ const MIME_BY_EXT: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".pdf": "application/pdf",
 };
-
-async function extractDocxText(filePath: string): Promise<string | null> {
-  try {
-    const pyScript = `
-import sys, zipfile, xml.etree.ElementTree as ET
-with zipfile.ZipFile(sys.argv[1]) as z:
-    xml_bytes = z.read("word/document.xml")
-tree = ET.fromstring(xml_bytes)
-texts = [el.text for el in tree.iter() if el.tag.endswith("}t") and el.text]
-print(" ".join(texts))
-`;
-    const { stdout } = await execFileAsync("python", ["-c", pyScript, filePath], {
-      timeout: 8000,
-    });
-    return stdout.trim() || null;
-  } catch {
-    return null;
-  }
-}
 
 function buildUnreadablePlaceholder(questionNumber: number, reason: string): ExtractionResult {
   return {
@@ -114,12 +92,10 @@ Return ONLY valid JSON matching this exact schema:
 Important: Use the ACTUAL text/math written by the student for Question ${qNum}. Report the 1-based PDF "page_number" where the student's answer to Question ${qNum} STARTS, and "question_bbox" as percentages (0-100) of that page.`;
 
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-    if (ext === ".docx") {
-      const docxText = await extractDocxText(params.imagePath);
-      if (!docxText) return buildUnreadablePlaceholder(qNum, "Could not read DOCX contents.");
-      parts.push({ text: `${prompt}\n\nStudent Document Text:\n${docxText}` });
-    } else if (ext === ".doc") {
-      return buildUnreadablePlaceholder(qNum, "Legacy .doc format requires manual review or conversion to .docx/.pdf.");
+    if (ext === ".docx" || ext === ".doc") {
+      const word = await readWordDocument(params.imagePath);
+      if (!word) return buildUnreadablePlaceholder(qNum, "Could not read the Word document (no text or images found).");
+      parts.push(...wordContentToParts(prompt, "student solution", word));
     } else {
       const mimeType = MIME_BY_EXT[ext] ?? "image/png";
       const fileBytes = await fs.readFile(params.imagePath);
@@ -214,20 +190,15 @@ CRITICAL RULES:
 3. Never invent or copy content from another question. If a question is blank/unanswered, set 1 step with content "No answer found" and ocr_confidence: 0.4.`;
 
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-    if (ext === ".docx") {
-      const docxText = await extractDocxText(params.filePath);
-      if (!docxText) {
+    if (ext === ".docx" || ext === ".doc") {
+      const word = await readWordDocument(params.filePath);
+      if (!word) {
         for (const q of params.questions) {
-          map.set(q.questionNumber, buildUnreadablePlaceholder(q.questionNumber, "Empty DOCX file."));
+          map.set(q.questionNumber, buildUnreadablePlaceholder(q.questionNumber, "Could not read the Word document (no text or images found)."));
         }
         return map;
       }
-      parts.push({ text: `${prompt}\n\nDocument Text:\n${docxText}` });
-    } else if (ext === ".doc") {
-      for (const q of params.questions) {
-        map.set(q.questionNumber, buildUnreadablePlaceholder(q.questionNumber, "Legacy .doc requires manual review."));
-      }
-      return map;
+      parts.push(...wordContentToParts(prompt, "answer sheet", word));
     } else {
       const mimeType = MIME_BY_EXT[ext] ?? "image/png";
       const fileBytes = await fs.readFile(params.filePath);

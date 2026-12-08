@@ -1,5 +1,5 @@
 import path from "path";
-import { STORAGE_DIRS } from "@/lib/storage";
+import { persistStorageFile, STORAGE_DIRS } from "@/lib/storage";
 import { clampPage } from "@/lib/pdf";
 import { preprocessSolutionImage, verifyMathSteps } from "@/services/mathematics/client";
 import { extractHandwrittenSolution, type ExtractionResult } from "./extract";
@@ -46,6 +46,15 @@ export async function runFullEvaluationPipeline(params: {
   const processedFilename = `proc-${path.basename(params.imageAbsolutePath)}`;
   const processedAbsPath = path.join(STORAGE_DIRS.extractedImages, processedFilename);
   const preprocess = await preprocessSolutionImage(params.imageAbsolutePath, processedAbsPath);
+  const processedRelativePath = preprocess.processed_path.includes("extracted-images")
+    ? `extracted-images/${processedFilename}`
+    : null;
+  if (processedRelativePath) {
+    // Keep the processed image available to every serverless instance (no-op locally).
+    await persistStorageFile(processedRelativePath).catch((err) =>
+      console.error("Could not persist processed image:", err instanceof Error ? err.message : err)
+    );
+  }
 
   // Step 2: transcription (batch result, examiner-confirmed steps, or a single-question vision call)
   let steps: ExtractedStep[];
@@ -124,9 +133,7 @@ export async function runFullEvaluationPipeline(params: {
   });
 
   return {
-    processedRelativePath: preprocess.processed_path.includes("extracted-images")
-      ? `extracted-images/${processedFilename}`
-      : null,
+    processedRelativePath,
     pageNumber,
     questionBbox,
     anchorText,

@@ -14,9 +14,13 @@
     "@fontsource/ibm-plex-mono": "^5.3.0",
     "@fontsource/manrope": "^5.3.0",
     "@google/genai": "^3.7.0",
+    "@libsql/client": "^0.18.0",
+    "@prisma/adapter-libsql": "^6.19.3",
     "@prisma/client": "^6.19.3",
+    "@vercel/blob": "^2.9.0",
     "argon2": "^0.45.2",
     "jose": "^6.3.0",
+    "jszip": "^3.10.2",
     "katex": "^0.19.1",
     "lucide-react": "^1.88.0",
     "next": "16.5.0",
@@ -24,6 +28,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "^3.11.3",
+    "word-extractor": "^1.0.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {

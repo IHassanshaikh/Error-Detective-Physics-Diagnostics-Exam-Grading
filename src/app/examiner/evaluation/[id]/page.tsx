@@ -103,6 +103,7 @@ interface QuestionEval {
 interface SheetDetail {
   id: string;
   filePath: string;
+  originalName: string;
   mimeType: string;
   pageCount: number | null;
   status: string;
@@ -483,6 +484,19 @@ function OriginalSheetPanel({
             className="w-full h-[460px]"
             title={`Answer sheet, Q${qa.question.questionNumber}, page ${pdfPage}`}
           />
+        ) : !sheet.mimeType.startsWith("image/") ? (
+          // Word documents cannot be previewed inline by browsers.
+          <div className="h-[220px] flex flex-col items-center justify-center gap-2 p-6 text-center">
+            <p className="text-sm font-semibold text-[#17212B]">Word document — preview not available</p>
+            <p className="text-xs text-[#697586]">The transcribed working is shown alongside. Open the original to compare.</p>
+            <a
+              href={`/api/files/${sheet.filePath}`}
+              download={sheet.originalName}
+              className="mt-1 inline-flex items-center rounded-lg border border-[#E4E8ED] bg-white px-3 py-1.5 text-xs font-semibold text-[#17212B] hover:border-[#1E293B]"
+            >
+              Download {sheet.originalName}
+            </a>
+          </div>
         ) : (
           <div className="relative">
             {/* eslint-disable-next-line @next/next/no-img-element */}

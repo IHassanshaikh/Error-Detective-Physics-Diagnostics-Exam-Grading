@@ -52,7 +52,8 @@ export async function GET() {
       improvementPercent = Math.round(recentAvg - olderAvg);
     }
 
-    const topMistake = mistakeProfiles[0];
+    // Only a category with at least one recorded error is a "top mistake".
+    const topMistake = mistakeProfiles.find((p) => p.errorCount > 0);
     const topCategoryLabel = topMistake ? topMistake.label : "None recorded yet";
 
     const practiceQuestions = await prisma.practiceQuestion.findMany({

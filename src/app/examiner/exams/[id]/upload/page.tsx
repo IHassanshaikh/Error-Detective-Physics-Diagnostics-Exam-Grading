@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/ui/AppShell";
 import { readApiJson } from "@/lib/safeFetchJson";
+import { appendUploads } from "@/lib/clientUpload";
 import { Upload, Sparkles } from "lucide-react";
 
 interface StudentOption {
@@ -52,9 +53,7 @@ export default function UploadAnswerSheetPage() {
       form.append("examId", examId);
       form.append("studentId", studentId);
       form.append("checkingMode", checkingMode);
-      for (const f of files) {
-        form.append("files", f);
-      }
+      await appendUploads(form, "files", files);
 
       const res = await fetch("/api/examiner/bulk-upload", {
         method: "POST",
@@ -75,8 +74,8 @@ export default function UploadAnswerSheetPage() {
       } else {
         router.push(`/examiner/exams/${examId}/results`);
       }
-    } catch {
-      setError("Network error during bulk upload/evaluation.");
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Network error during bulk upload/evaluation.");
       setBusy(false);
     }
   }

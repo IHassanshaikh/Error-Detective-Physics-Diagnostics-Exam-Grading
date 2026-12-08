@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { saveUploadedFile } from "@/lib/storage";
+import { resolveUploadValues, saveUploadedFile } from "@/lib/storage";
 import { checkingModeSchema } from "@/lib/validation";
-import { evaluateAnswerSheetById } from "@/services/evaluation/evaluateSheet";
+import { evaluateSheetsConcurrently } from "@/services/evaluation/evaluateSheet";
 import type { CheckingMode } from "@/types";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   try {
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid checkingMode" }, { status: 400 });
     }
     const checkingMode: CheckingMode = parsedMode.data;
-    const files = formData.getAll("files").filter((f): f is File => f instanceof File);
+    const files = await resolveUploadValues(formData.getAll("files"), session.userId);
 
     if (!examId || files.length === 0) {
       return NextResponse.json(
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const results = [];
+    const uploaded: Array<{ answerSheetId: string; fileName: string }> = [];
     for (const file of files) {
       const saved = await saveUploadedFile(file, "answerSheets");
 
@@ -83,12 +83,16 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      const evaluated = await evaluateAnswerSheetById(sheet.id, checkingMode);
-      results.push({
-        answerSheetId: sheet.id,
-        fileName: saved.originalName,
-        evaluatedQuestionsCount: evaluated.evaluatedQuestions.length,
-      });
+      uploaded.push({ answerSheetId: sheet.id, fileName: saved.originalName });
+    }
+
+    const outcomes = await evaluateSheetsConcurrently(uploaded.map((u) => u.answerSheetId), checkingMode);
+    const results = uploaded.map((u, i) => ({ ...u, ...outcomes[i] }));
+    if (results.every((r) => !r.ok)) {
+      return NextResponse.json(
+        { error: `Upload saved, but evaluation failed: ${results[0]?.error ?? "unknown error"}`, examId, results },
+        { status: 502 }
+      );
     }
 
     return NextResponse.json({
@@ -102,7 +106,7 @@ export async function POST(req: NextRequest) {
     if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error("Bulk upload error:", err);
     const safeMsg =
-      msg.includes("File size") || msg.includes("allowed") || msg.includes("File contents")
+      msg.includes("File size") || msg.includes("allowed") || msg.includes("File contents") || msg.includes("upload")
         ? msg
         : "Bulk upload failed";
     return NextResponse.json({ error: safeMsg }, { status: 400 });

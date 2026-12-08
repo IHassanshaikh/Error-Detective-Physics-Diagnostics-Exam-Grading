@@ -1,18 +1,18 @@
 import fs from "fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
-import { saveUploadedFile } from "@/lib/storage";
+import { resolveUploadValue, saveUploadedFile } from "@/lib/storage";
 import { extractQuestionsFromPaper } from "@/services/ai/extractQuestions";
 import { GeminiUnavailableError } from "@/services/ai/geminiHelper";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   let savedPath: string | null = null;
   try {
-    await requireAuth("EXAMINER");
+    const session = await requireAuth("EXAMINER");
     const formData = await req.formData();
-    const file = formData.get("file");
+    const file = await resolveUploadValue(formData.get("file"), session.userId);
 
     if (!(file instanceof File)) {
       return NextResponse.json(
@@ -21,7 +21,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const saved = await saveUploadedFile(file, "extractedImages");
+    // Question sheets are parsed once and discarded, so they are not kept in persistent storage.
+    const saved = await saveUploadedFile(file, "extractedImages", { persist: false });
     savedPath = saved.absolutePath;
     const result = await extractQuestionsFromPaper(saved.absolutePath);
 

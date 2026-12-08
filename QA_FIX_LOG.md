@@ -40,3 +40,19 @@
 | `QA_AUDIT_REPORT.md`, `QA_TEST_CASES.md`, `QA_FIX_LOG.md` | Audit documentation | Requested deliverables |
 
 Also included in this commit: the pre-existing uncommitted work found on `qa/audit-fixes` (settings API & pages, question edit/delete, mistake-profile aggregation, validation hardening, UI updates) — reviewed for auth checks, type-checked, linted and built.
+
+## Pass 4 — tester feedback (2026-12-08)
+| Reported issue | Root cause | Fix |
+|---|---|---|
+| Examiner: "Answer sheet not found" after uploading; original sheet panel shows `{"error":"Forbidden"}`; student history and dashboard disagree; Mistake DNA / Reports empty | On Vercel the SQLite DB and uploads live in each serverless instance's own `/tmp`. A request served by another instance cannot see the sheet or submission. | `src/lib/prisma.ts`: Turso/libSQL via `@prisma/adapter-libsql` when `TURSO_DATABASE_URL` is set (same schema, bootstrapped idempotently). `src/lib/storage.ts`: files mirrored to private Vercel Blob when `BLOB_READ_WRITE_TOKEN` is set and pulled back on demand (`materializeStorageFile`). **Needs both env vars in Vercel.** |
+| Quick Check: "Uploaded file exceeds serverless payload limit (413)" | Vercel rejects request bodies > 4.5 MB | `src/lib/clientUpload.ts`: photos re-encoded in the browser (9 MB PNG → 1.6 MB JPEG); large PDFs/Word files go directly to Blob via `/api/uploads`; clear message instead of 413 when neither is possible. |
+| Examiner: Word upload gives an error | Windows browsers send `.docx` with an empty/generic MIME type, which the validator rejected | MIME decided by extension + magic bytes; generic MIME accepted. |
+| Examiner & student: evaluation of Word files not working | DOCX text was read by spawning `python`, which does not exist on Vercel; embedded photos were ignored; `.doc` unsupported | `src/services/ai/wordDocument.ts`: pure-Node reader returning text **and** embedded images (pasted photos of handwriting); `.doc` text via `word-extractor`. Review page shows a download card for Word files instead of a broken embed. |
+| Evaluation intermittently "not working" | Routes capped at 60 s while a full sheet takes ~60–190 s; Gemini overload failed many questions at once | `maxDuration = 300` on grading routes; sheets graded concurrently with per-sheet errors; Gemini helper retries two more rounds with back-off before giving up. |
+| Student: no way to upload the problem statement | Feature missing | `POST /api/student/problem-statement` + "Upload problem (photo, PDF, Word)" button fills the text box for review. AI-guessed answers are deliberately not auto-filled. |
+| Student: Word file option for solutions | Picker only allowed JPG/PNG/PDF | Accepts PDF, DOC/DOCX, JPG, PNG. |
+| Mistake DNA not updated for confirmed (extract → analyse) submissions | Only one of two analysis paths recorded opportunities | Shared `recordMistakeOpportunity` used by both; counted once per submission and only when auto-graded. |
+| Dashboard "Top mistake: Calculation Error 0%" with no errors | Top category chosen even with 0 errors | Requires at least one recorded error. |
+| `/api/health` exposed user count | — | Removed; now reports `dbMode` and `fileStorage`. |
+
+Verified locally on a production build with a libSQL database file (same adapter code path as Turso): problem read from an image, Word solution graded 10/10, dashboard/history/DNA/reports populated and still present after a server restart, Quick Check with a Word file of pasted handwriting photos evaluated (Q2 SymPy-verified), Word file served to the examiner, 9 MB photo compressed, 5 MB PDF blocked with a clear message. **Not verified:** Vercel Blob and Turso themselves (no credentials here).

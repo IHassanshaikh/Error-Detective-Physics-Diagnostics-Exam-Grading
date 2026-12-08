@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { resolveStoragePath } from "@/lib/storage";
+import { materializeStorageFile } from "@/lib/storage";
+import { recordMistakeOpportunity } from "@/lib/mistakeTracking";
 import { parseJsonBody, reanalyzeSubmissionSchema } from "@/lib/validation";
 import { runFullEvaluationPipeline } from "@/services/ai/pipeline";
 import type { CheckingMode, ExtractedStep } from "@/types";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function GET(
   _req: NextRequest,
@@ -73,7 +74,7 @@ export async function POST(
     const checkingMode = (d.checkingMode ?? submission.checkingMode) as CheckingMode;
 
     const pipeline = await runFullEvaluationPipeline({
-      imageAbsolutePath: resolveStoragePath(submission.imagePath),
+      imageAbsolutePath: await materializeStorageFile(submission.imagePath),
       questionText: submission.problemStatement ?? "",
       expectedFormula: d.expectedFormula ?? "",
       expectedAnswer: d.expectedAnswer ?? "",
@@ -87,6 +88,15 @@ export async function POST(
       await tx.evaluationResult.deleteMany({
         where: { studentSubmissionId: submission.id },
       });
+
+      // First analysis of this submission counts towards Mistake DNA; re-analysis does not double count.
+      if (submission.status !== "ANALYZED" && pipeline.autoGraded) {
+        await recordMistakeOpportunity(tx, {
+          studentId: submission.studentId,
+          topic: submission.topic,
+          detectedErrors: pipeline.analysis.detected_errors,
+        });
+      }
 
       return tx.studentSubmission.update({
         where: { id: submission.id },

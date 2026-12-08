@@ -1,20 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { saveUploadedFile } from "@/lib/storage";
+import { resolveUploadValues, saveUploadedFile } from "@/lib/storage";
 import { checkingModeSchema } from "@/lib/validation";
 import { buildDefaultRubric } from "@/services/ai/rubric";
-import { evaluateAnswerSheetById } from "@/services/evaluation/evaluateSheet";
+import { evaluateSheetsConcurrently } from "@/services/evaluation/evaluateSheet";
 import type { CheckingMode } from "@/types";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   try {
     const session = await requireAuth("EXAMINER");
     const formData = await req.formData();
 
-    const files = formData.getAll("files").filter((f): f is File => f instanceof File);
+    const files = await resolveUploadValues(formData.getAll("files"), session.userId);
     const totalMarks = Number(formData.get("totalMarks") ?? 10);
     const rawCount = Number(formData.get("questionCount") ?? 1);
     const questionCount = Number.isInteger(rawCount) ? Math.max(1, Math.min(50, rawCount)) : 0;
@@ -149,8 +149,15 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      await evaluateAnswerSheetById(sheet.id, checkingMode);
       evaluatedSheets.push({ id: sheet.id, fileName: saved.originalName });
+    }
+
+    const outcomes = await evaluateSheetsConcurrently(evaluatedSheets.map((s) => s.id), checkingMode);
+    if (outcomes.every((o) => !o.ok)) {
+      return NextResponse.json(
+        { error: `Sheets uploaded, but evaluation failed: ${outcomes[0]?.error ?? "unknown error"}`, examId: exam.id },
+        { status: 502 }
+      );
     }
 
     return NextResponse.json(
@@ -166,7 +173,7 @@ export async function POST(req: NextRequest) {
     if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error("Quick check error:", err);
     const safeMsg =
-      msg.includes("File size") || msg.includes("allowed") || msg.includes("File contents")
+      msg.includes("File size") || msg.includes("allowed") || msg.includes("File contents") || msg.includes("upload")
         ? msg
         : "Quick check failed";
     return NextResponse.json({ error: safeMsg }, { status: 400 });

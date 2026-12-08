@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { saveUploadedFile } from "@/lib/storage";
+import { resolveUploadValue, saveUploadedFile } from "@/lib/storage";
 
 export async function POST(req: NextRequest) {
   try {
@@ -10,7 +10,7 @@ export async function POST(req: NextRequest) {
 
     const examId = String(formData.get("examId") ?? "");
     const studentId = String(formData.get("studentId") ?? "");
-    const file = formData.get("file");
+    const file = await resolveUploadValue(formData.get("file"), session.userId);
 
     if (!examId || !studentId || !(file instanceof File)) {
       return NextResponse.json(

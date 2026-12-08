@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/ui/AppShell";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { readApiJson } from "@/lib/safeFetchJson";
+import { appendUpload, appendUploads } from "@/lib/clientUpload";
 import { Upload, Sparkles, FileText } from "lucide-react";
 
 export default function ExaminerQuickCheckPage() {
@@ -67,7 +68,7 @@ export default function ExaminerQuickCheckPage() {
 
     try {
       const form = new FormData();
-      form.append("file", file);
+      await appendUpload(form, "file", file);
       const res = await fetch("/api/examiner/extract-questions", {
         method: "POST",
         body: form,
@@ -128,8 +129,8 @@ export default function ExaminerQuickCheckPage() {
           }
         }
       }
-    } catch {
-      setError("Network error while extracting question sheet.");
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Network error while extracting question sheet.");
     }
     setExtractingQuestions(false);
   }
@@ -166,9 +167,7 @@ export default function ExaminerQuickCheckPage() {
       form.append("questionTexts", JSON.stringify(questionTexts));
       form.append("expectedFormulas", JSON.stringify(expectedFormulas));
       form.append("optionalAnswers", JSON.stringify(optionalAnswers));
-      for (const f of files) {
-        form.append("files", f);
-      }
+      await appendUploads(form, "files", files);
 
       const res = await fetch("/api/examiner/quick-check", {
         method: "POST",
@@ -190,8 +189,8 @@ export default function ExaminerQuickCheckPage() {
       } else {
         router.push(`/examiner/exams/${data.examId}/results`);
       }
-    } catch {
-      setError("Network error during quick paper check.");
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Network error during quick paper check.");
       setBusy(false);
     }
   }

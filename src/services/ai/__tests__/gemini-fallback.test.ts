@@ -67,13 +67,42 @@ describe("generateWithGeminiFallback", () => {
 
   it("throws clean GeminiUnavailableError when all models return 503", async () => {
     const busy503 = new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}');
+    let calls = 0;
     const ai = mockAi(async () => {
+      calls++;
       throw busy503;
     });
 
-    await expect(generateWithGeminiFallback(ai, { contents: [] }, 1)).rejects.toBeInstanceOf(
-      GeminiUnavailableError
-    );
+    vi.useFakeTimers();
+    try {
+      const pending = generateWithGeminiFallback(ai, { contents: [] }, 1);
+      const assertion = expect(pending).rejects.toBeInstanceOf(GeminiUnavailableError);
+      await vi.runAllTimersAsync(); // skip the back-off waits between rounds
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+    // Three rounds over every model (primary model gets one quick retry per round).
+    expect(calls).toBeGreaterThan(3);
+  });
+
+  it("recovers when the overload clears during back-off", async () => {
+    const busy503 = new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}');
+    let calls = 0;
+    const ai = mockAi(async () => {
+      calls++;
+      if (calls <= 4) throw busy503; // whole first round fails
+      return { text: "ok" };
+    });
+
+    vi.useFakeTimers();
+    try {
+      const pending = generateWithGeminiFallback(ai, { contents: [] }, 1);
+      await vi.runAllTimersAsync();
+      await expect(pending).resolves.toMatchObject({ text: "ok" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("fails fast without fallback on non-transient 400 errors and unwraps JSON message", async () => {

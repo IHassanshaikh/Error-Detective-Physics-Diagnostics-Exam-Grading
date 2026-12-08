@@ -238,8 +238,9 @@ const SQLITE_SCHEMA_STATEMENTS: string[] = [
  * when no external persistent database is configured.
  */
 export async function bootstrapSqliteDatabase(client: PrismaClient): Promise<void> {
-  await client.$executeRawUnsafe(`PRAGMA foreign_keys = ON`);
-  await client.$queryRawUnsafe(`PRAGMA busy_timeout = 5000`);
+  // Connection tuning; remote libSQL (Turso) may reject some PRAGMAs, which is harmless.
+  await client.$executeRawUnsafe(`PRAGMA foreign_keys = ON`).catch(() => undefined);
+  await client.$queryRawUnsafe(`PRAGMA busy_timeout = 5000`).catch(() => undefined);
 
   for (const statement of SQLITE_SCHEMA_STATEMENTS) {
     await client.$executeRawUnsafe(statement);

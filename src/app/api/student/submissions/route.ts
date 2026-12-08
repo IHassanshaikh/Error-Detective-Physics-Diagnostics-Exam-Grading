@@ -2,14 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { saveUploadedFile, STORAGE_DIRS } from "@/lib/storage";
+import { resolveUploadValue, saveUploadedFile, STORAGE_DIRS } from "@/lib/storage";
 import { checkingModeSchema } from "@/lib/validation";
 import { preprocessSolutionImage } from "@/services/mathematics/client";
 import { extractHandwrittenSolution } from "@/services/ai/extract";
 import { runFullEvaluationPipeline } from "@/services/ai/pipeline";
 import type { CheckingMode } from "@/types";
+import { recordMistakeOpportunity } from "@/lib/mistakeTracking";
+import { GeminiUnavailableError } from "@/services/ai/geminiHelper";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function GET() {
   try {
@@ -51,7 +53,7 @@ export async function POST(req: NextRequest) {
     }
     const checkingMode: CheckingMode = parsedMode.data;
     const modeAction = String(formData.get("action") ?? "analyze"); // "extract_only" | "analyze"
-    const file = formData.get("file");
+    const file = await resolveUploadValue(formData.get("file"), session.userId);
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "Solution image or PDF is required." }, { status: 400 });
@@ -97,21 +99,6 @@ export async function POST(req: NextRequest) {
       maximumMarks: 10,
       subject: topic,
     });
-
-    const trackedCategories = [
-      "SIGN_ERROR",
-      "UNIT_ERROR",
-      "FORMULA_ERROR",
-      "CALCULATION_ERROR",
-      "VECTOR_ERROR",
-      "CONCEPTUAL_ERROR",
-      "DIAGRAM_ERROR",
-    ] as const;
-    const detectedSet = new Set(
-      pipeline.analysis.detected_errors
-        .filter((e) => !e.is_propagated)
-        .map((e) => e.error_category)
-    );
 
     const submission = await prisma.$transaction(async (tx) => {
       const created = await tx.studentSubmission.create({
@@ -172,27 +159,11 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      for (const cat of trackedCategories) {
-        await tx.mistakeProfile.upsert({
-          where: {
-            studentId_errorCategory_topic: {
-              studentId,
-              errorCategory: cat,
-              topic,
-            },
-          },
-          create: {
-            studentId,
-            errorCategory: cat,
-            topic,
-            errorCount: detectedSet.has(cat) ? 1 : 0,
-            opportunities: 1,
-          },
-          update: {
-            opportunities: { increment: 1 },
-            errorCount: { increment: detectedSet.has(cat) ? 1 : 0 },
-            lastOccurred: new Date(),
-          },
+      if (pipeline.autoGraded) {
+        await recordMistakeOpportunity(tx, {
+          studentId,
+          topic,
+          detectedErrors: pipeline.analysis.detected_errors,
         });
       }
 
@@ -204,9 +175,10 @@ export async function POST(req: NextRequest) {
     const msg = err instanceof Error ? err.message : "";
     if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     if (msg === "FORBIDDEN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (err instanceof GeminiUnavailableError) return NextResponse.json({ error: err.message }, { status: 503 });
     console.error("Student submission error:", err);
     const safeMsg =
-      msg.includes("File size") || msg.includes("allowed") || msg.includes("File contents")
+      msg.includes("File size") || msg.includes("allowed") || msg.includes("File contents") || msg.includes("upload")
         ? msg
         : "Submission failed";
     return NextResponse.json({ error: safeMsg }, { status: 400 });

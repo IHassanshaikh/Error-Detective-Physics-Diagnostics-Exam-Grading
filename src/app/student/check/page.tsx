@@ -4,7 +4,8 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/ui/AppShell";
 import { readApiJson } from "@/lib/safeFetchJson";
-import { Upload, Sparkles } from "lucide-react";
+import { ACCEPTED_UPLOAD_TYPES, appendUpload } from "@/lib/clientUpload";
+import { Upload, Sparkles, FileText, Loader2 } from "lucide-react";
 
 export default function StudentCheckSolutionPage() {
   const router = useRouter();
@@ -16,6 +17,39 @@ export default function StudentCheckSolutionPage() {
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [problemFileName, setProblemFileName] = useState("");
+  const [readingProblem, setReadingProblem] = useState(false);
+  const [problemNote, setProblemNote] = useState("");
+
+  async function handleProblemFile(problemFile: File) {
+    setError("");
+    setProblemNote("");
+    setProblemFileName(problemFile.name);
+    setReadingProblem(true);
+    try {
+      const form = new FormData();
+      await appendUpload(form, "file", problemFile);
+      const res = await fetch("/api/student/problem-statement", { method: "POST", body: form });
+      const data = await readApiJson<{ error?: string; problemStatement?: string; topic?: string; questionCount?: number }>(
+        res,
+        "Could not read the problem statement"
+      );
+      if (!res.ok || !data.problemStatement) {
+        setError(data.error || "Could not read the problem statement from this file. Please type it instead.");
+      } else {
+        setProblemStatement(data.problemStatement);
+        if (!topic && data.topic) setTopic(data.topic);
+        setProblemNote(
+          (data.questionCount ?? 1) > 1
+            ? `Read ${data.questionCount} questions from the file. Keep only the one you solved, and check the text before analysing.`
+            : "Problem statement read from the file. Please check it before analysing."
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Network error reading the problem file.");
+    }
+    setReadingProblem(false);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -31,7 +65,7 @@ export default function StudentCheckSolutionPage() {
       form.append("expectedAnswer", expectedAnswer);
       form.append("checkingMode", checkingMode);
       form.append("action", "analyze");
-      form.append("file", file);
+      await appendUpload(form, "file", file);
 
       const res = await fetch("/api/student/submissions", {
         method: "POST",
@@ -48,8 +82,8 @@ export default function StudentCheckSolutionPage() {
       }
 
       router.push(`/student/analysis/${data.submission.id}`);
-    } catch {
-      setError("Network error submitting solution.");
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Network error submitting solution.");
       setBusy(false);
     }
   }
@@ -58,7 +92,7 @@ export default function StudentCheckSolutionPage() {
     <AppShell
       role="STUDENT"
       title="Check Handwritten Solution"
-      subtitle="Upload your physics working to detect the earliest mistake and verify equations with SymPy"
+      subtitle="Upload your working to detect the earliest mistake and verify equations with SymPy"
     >
       <div className="max-w-2xl bg-white rounded-xl border border-[#E4E8ED] p-5 sm:p-8 space-y-6">
         {error && (
@@ -111,20 +145,50 @@ export default function StudentCheckSolutionPage() {
           </div>
 
           <div>
-            <label htmlFor="check-problem" className="block text-xs font-semibold text-[#17212B] mb-1.5">
-              Problem Statement
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label htmlFor="check-problem" className="block text-xs font-semibold text-[#17212B]">
+                Problem Statement
+              </label>
+              <label
+                htmlFor="check-problem-file"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#E4E8ED] bg-white hover:border-[#1E293B] focus-within:ring-2 focus-within:ring-[#1E293B] px-2.5 py-1 text-xs font-semibold text-[#17212B] cursor-pointer"
+              >
+                {readingProblem ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {readingProblem ? "Reading file..." : problemFileName ? "Replace problem file" : "Upload problem (photo, PDF, Word)"}
+                <input
+                  id="check-problem-file"
+                  type="file"
+                  accept={ACCEPTED_UPLOAD_TYPES}
+                  className="sr-only"
+                  disabled={readingProblem}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleProblemFile(f);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
             <textarea
               id="check-problem"
               name="problemStatement"
               required
               minLength={5}
-              rows={2}
+              rows={problemStatement.length > 160 ? 5 : 2}
               value={problemStatement}
               onChange={(e) => setProblemStatement(e.target.value)}
-              placeholder="Enter the physics or math question you solved (min 5 characters)..."
+              placeholder="Type the question you solved, or upload it as a photo, PDF or Word file..."
               className="w-full rounded-lg border border-[#E4E8ED] px-3.5 py-2.5 text-sm"
             />
+            {problemNote && (
+              <p role="status" className="mt-1.5 text-xs text-[#697586]">
+                {problemNote}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -160,7 +224,7 @@ export default function StudentCheckSolutionPage() {
 
           <div>
             <label htmlFor="check-file" className="block text-xs font-semibold text-[#17212B] mb-1.5">
-              Handwritten Solution (JPG, JPEG, PNG, PDF)
+              Your Solution (photo, PDF or Word file)
             </label>
             <label
               htmlFor="check-file"
@@ -168,16 +232,16 @@ export default function StudentCheckSolutionPage() {
             >
               <Upload className="h-6 w-6 text-[#1E293B] mb-2" aria-hidden="true" />
               <span className="text-sm font-semibold text-[#17212B] text-center">
-                {file ? file.name : "Choose solution image or PDF"}
+                {file ? file.name : "Choose a photo, PDF or Word (.docx) file"}
               </span>
               <span className="text-xs text-[#697586] mt-1 text-center">
-                Preprocessed with OpenCV deskew &amp; contrast enhancement
+                Handwritten pages, scans, or a Word file with typed working or pasted photos
               </span>
               <input
                 id="check-file"
                 name="file"
                 type="file"
-                accept=".jpg,.jpeg,.png,.pdf"
+                accept={ACCEPTED_UPLOAD_TYPES}
                 className="sr-only"
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />

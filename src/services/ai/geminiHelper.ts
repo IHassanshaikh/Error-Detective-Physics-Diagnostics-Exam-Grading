@@ -109,41 +109,51 @@ export async function generateWithGeminiFallback(
   perAttemptTimeoutMs = 20000
 ) {
   const allModels = getGeminiModelCandidates();
-  const now = Date.now();
-  const activeModels = allModels.filter((m) => (modelCooldownUntil.get(m) ?? 0) <= now);
-  const models = activeModels.length > 0 ? activeModels : allModels;
   let lastError: unknown;
 
-  for (let i = 0; i < models.length; i++) {
-    const model = models[i];
-    const maxAttempts = i === 0 ? 2 : 1;
+  // Overload (429/503) is usually a short spike: after a full pass over all models fails
+  // transiently, back off and try again rather than failing the whole evaluation.
+  const roundDelaysMs = [0, 2500, 6000];
+  for (let round = 0; round < roundDelaysMs.length; round++) {
+    if (round > 0) {
+      if (!isTransientGeminiError(lastError)) break;
+      await new Promise((r) => setTimeout(r, roundDelaysMs[round] + Math.random() * 1000));
+    }
+    const now = Date.now();
+    const activeModels = allModels.filter((m) => (modelCooldownUntil.get(m) ?? 0) <= now);
+    const models = round === 0 && activeModels.length > 0 ? activeModels : allModels;
 
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      try {
-        const timeoutSignal = AbortSignal.timeout(perAttemptTimeoutMs);
-        const callerSignal = params.config?.abortSignal;
-        const abortSignal = callerSignal
-          ? AbortSignal.any([callerSignal, timeoutSignal])
-          : timeoutSignal;
+    for (let i = 0; i < models.length; i++) {
+      const model = models[i];
+      const maxAttempts = i === 0 ? 2 : 1;
 
-        return await ai.models.generateContent({
-          ...params,
-          model,
-          config: { ...params.config, abortSignal },
-        });
-      } catch (err) {
-        lastError = err;
-        if (!isModelFallbackError(err)) {
-          throw new Error(extractGeminiErrorMessage(err));
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          const timeoutSignal = AbortSignal.timeout(perAttemptTimeoutMs);
+          const callerSignal = params.config?.abortSignal;
+          const abortSignal = callerSignal
+            ? AbortSignal.any([callerSignal, timeoutSignal])
+            : timeoutSignal;
+
+          return await ai.models.generateContent({
+            ...params,
+            model,
+            config: { ...params.config, abortSignal },
+          });
+        } catch (err) {
+          lastError = err;
+          if (!isModelFallbackError(err)) {
+            throw new Error(extractGeminiErrorMessage(err));
+          }
+          if (attempt + 1 < maxAttempts && isTransientGeminiError(err)) {
+            await new Promise((r) => setTimeout(r, retryDelayMs));
+            continue;
+          }
+          const cooldownMs = isTransientGeminiError(err) ? 60_000 : 600_000;
+          modelCooldownUntil.set(model, Date.now() + cooldownMs);
+          console.warn(`Gemini model "${model}" unavailable; falling back to next candidate.`);
+          break;
         }
-        if (attempt + 1 < maxAttempts && isTransientGeminiError(err)) {
-          await new Promise((r) => setTimeout(r, retryDelayMs));
-          continue;
-        }
-        const cooldownMs = isTransientGeminiError(err) ? 60_000 : 600_000;
-        modelCooldownUntil.set(model, Date.now() + cooldownMs);
-        console.warn(`Gemini model "${model}" unavailable; falling back to next candidate.`);
-        break;
       }
     }
   }

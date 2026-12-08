@@ -1,14 +1,13 @@
 import { NextResponse } from "next/server";
-import { prisma, isVercelTemporaryDb } from "@/lib/prisma";
+import { prisma, isPersistentHostedDb, isVercelTemporaryDb } from "@/lib/prisma";
+import { isBlobStorageEnabled } from "@/lib/storage";
 import { isAuthSecretConfigured } from "@/lib/auth";
 
 export async function GET() {
   let dbOk = true;
   let dbError: string | undefined;
-  let userCount = 0;
-
   try {
-    userCount = await prisma.user.count();
+    await prisma.user.count();
   } catch (err) {
     dbOk = false;
     dbError = err instanceof Error ? err.message.slice(0, 300) : "Database check failed";
@@ -23,8 +22,9 @@ export async function GET() {
     {
       status: ok ? "ok" : "degraded",
       db: dbOk ? "connected" : "error",
-      dbMode: isVercelTemporaryDb() ? "temporary-sqlite" : "configured",
-      userCount,
+      dbMode: isPersistentHostedDb() ? "hosted-libsql" : isVercelTemporaryDb() ? "temporary-sqlite" : "configured",
+      // "temporary" = per-instance /tmp on Vercel: uploads can vanish between requests.
+      fileStorage: isBlobStorageEnabled() ? "vercel-blob" : process.env.VERCEL === "1" ? "temporary" : "local-disk",
       dbError,
       authSecretConfigured,
       geminiConfigured,

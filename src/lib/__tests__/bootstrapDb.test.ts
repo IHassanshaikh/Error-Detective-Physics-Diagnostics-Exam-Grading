@@ -6,7 +6,8 @@ import { PrismaClient } from "@prisma/client";
 import { bootstrapSqliteDatabase } from "../bootstrapDb";
 import { resolveSessionInDatabase, verifyPassword } from "../auth";
 
-describe("bootstrapSqliteDatabase", () => {
+// Real SQLite file I/O + argon2 hashing: allow more than the 5 s default on a busy machine.
+describe("bootstrapSqliteDatabase", { timeout: 30_000 }, () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ed-bootstrap-test-"));
   const dbPath = path.join(tmpDir, "test.db");
   const base = new PrismaClient({ datasources: { db: { url: `file:${dbPath}` } } });

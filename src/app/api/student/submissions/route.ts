@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import { prisma, TX_OPTIONS } from "@/lib/prisma";
+import { errorCode } from "@/lib/errorCode";
 import { requireAuth } from "@/lib/auth";
 import { resolveUploadValue, saveUploadedFile, STORAGE_DIRS } from "@/lib/storage";
 import { checkingModeSchema } from "@/lib/validation";
@@ -181,6 +182,6 @@ export async function POST(req: NextRequest) {
       msg.includes("File size") || msg.includes("allowed") || msg.includes("File contents") || msg.includes("upload")
         ? msg
         : "Submission failed";
-    return NextResponse.json({ error: safeMsg }, { status: 400 });
+    return NextResponse.json({ error: safeMsg, code: errorCode(err) }, { status: 400 });
   }
 }

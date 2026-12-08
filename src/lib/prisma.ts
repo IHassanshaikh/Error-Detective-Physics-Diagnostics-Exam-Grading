@@ -76,7 +76,7 @@ export function isVercelTemporaryDb(): boolean {
   return !raw || raw.startsWith("file:");
 }
 
-function withBootstrap(
+export function withBootstrap(
   baseClient: PrismaClient,
   bootstrap: (client: PrismaClient) => Promise<void> = bootstrapSqliteDatabase
 ): PrismaClient {
@@ -90,7 +90,7 @@ function withBootstrap(
     return globalForPrisma.readyPromise;
   };
 
-  return baseClient.$extends({
+  const extended = baseClient.$extends({
     query: {
       $allModels: {
         async $allOperations({ args, query }) {
@@ -100,6 +100,27 @@ function withBootstrap(
       },
     },
   }) as unknown as PrismaClient;
+
+  // Bootstrap must finish BEFORE a transaction opens. Otherwise, when a transaction is the
+  // first database call on a fresh serverless instance, its first query starts the bootstrap
+  // on the base client, which needs a second connection while the transaction holds the only
+  // one (connection_limit=1) -> P2024 pool timeout.
+  return new Proxy(extended, {
+    get(target, prop, receiver) {
+      if (prop === "$transaction") {
+        return async (...args: unknown[]) => {
+          await ensureReady();
+          return (target.$transaction as (...a: unknown[]) => Promise<unknown>).apply(target, args);
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+}
+
+/** Test hook: forget bootstrap state so withBootstrap starts fresh. */
+export function resetBootstrapStateForTests(): void {
+  globalForPrisma.readyPromise = undefined;
 }
 
 function createPrismaClient(): PrismaClient {

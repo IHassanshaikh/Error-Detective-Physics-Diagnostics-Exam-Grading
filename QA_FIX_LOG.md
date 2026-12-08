@@ -56,3 +56,5 @@ Also included in this commit: the pre-existing uncommitted work found on `qa/aud
 | `/api/health` exposed user count | — | Removed; now reports `dbMode` and `fileStorage`. |
 
 Verified locally on a production build with a libSQL database file (same adapter code path as Turso): problem read from an image, Word solution graded 10/10, dashboard/history/DNA/reports populated and still present after a server restart, Quick Check with a Word file of pasted handwriting photos evaluated (Q2 SymPy-verified), Word file served to the examiner, 9 MB photo compressed, 5 MB PDF blocked with a clear message. **Not verified:** Vercel Blob and Turso themselves (no credentials here).
+
+Live after deploy of `187e179` (2026-12-08): build serving; protected pages redirect to login; new routes `/api/uploads`, `/api/student/problem-statement` reject anonymous calls (501/401); security headers intact. `/api/health` reports `dbMode: temporary-sqlite`, `fileStorage: temporary` — **persistence is not active until Turso and Vercel Blob are connected in the Vercel project.** Signed-in flows were not exercised on production (no production credentials used).

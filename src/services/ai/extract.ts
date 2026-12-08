@@ -5,7 +5,7 @@ import {
   extractionOutputSchema,
   batchExtractionOutputSchema,
 } from "@/lib/validation";
-import { generateWithGeminiFallback, parseGeminiJson } from "./geminiHelper";
+import { generateGeminiJson, userFacingAiFailureReason } from "./geminiHelper";
 import type { ExtractedStep, BoundingBox } from "@/types";
 import { readWordDocument, wordContentToParts } from "./wordDocument";
 
@@ -103,12 +103,10 @@ Important: Use the ACTUAL text/math written by the student for Question ${qNum}.
       parts.push({ inlineData: { mimeType, data: fileBytes.toString("base64") } });
     }
 
-    const response = await generateWithGeminiFallback(ai, {
+    const parsedJson = await generateGeminiJson(ai, {
       contents: [{ role: "user", parts }],
       config: { responseMimeType: "application/json", temperature: 0 },
     });
-
-    const parsedJson = parseGeminiJson(response.text ?? "{}");
     const parsed = extractionOutputSchema.safeParse(parsedJson);
     if (!parsed.success) {
       console.error(`Extraction Zod mismatch for Q${qNum}:`, parsed.error.flatten());
@@ -122,7 +120,7 @@ Important: Use the ACTUAL text/math written by the student for Question ${qNum}.
     console.error(`Gemini Vision error for Q${qNum}:`, err);
     return buildUnreadablePlaceholder(
       qNum,
-      err instanceof Error ? err.message : "Vision API call failed."
+      userFacingAiFailureReason(err)
     );
   }
 }
@@ -206,12 +204,10 @@ CRITICAL RULES:
       parts.push({ inlineData: { mimeType, data: fileBytes.toString("base64") } });
     }
 
-    const response = await generateWithGeminiFallback(ai, {
+    const parsedJson = await generateGeminiJson(ai, {
       contents: [{ role: "user", parts }],
       config: { responseMimeType: "application/json", temperature: 0 },
     });
-
-    const parsedJson = parseGeminiJson(response.text ?? "{}");
     const parsed = batchExtractionOutputSchema.safeParse(parsedJson);
     if (!parsed.success) {
       console.error("Batch extraction Zod mismatch:", parsed.error.flatten());
@@ -251,7 +247,7 @@ CRITICAL RULES:
         q.questionNumber,
         buildUnreadablePlaceholder(
           q.questionNumber,
-          err instanceof Error ? err.message : "Vision extraction failed."
+          userFacingAiFailureReason(err)
         )
       );
     }

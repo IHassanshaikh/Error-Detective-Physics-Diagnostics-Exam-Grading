@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { aiAnalysisOutputSchema } from "@/lib/validation";
-import { generateWithGeminiFallback, parseGeminiJson } from "./geminiHelper";
+import { generateGeminiJson, userFacingAiFailureReason } from "./geminiHelper";
 import type { ExtractedStep, ErrorCategory } from "@/types";
 import type { VerifyStepsResult } from "@/services/mathematics/client";
 import type { RubricSpec } from "./rubric";
@@ -199,12 +199,12 @@ Return ONLY valid JSON:
   "alternative_method_used": false
 }`;
 
-    const response = await generateWithGeminiFallback(ai, {
+    const json = await generateGeminiJson(ai, {
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       config: { responseMimeType: "application/json", temperature: 0 },
     });
 
-    const parsed = aiAnalysisOutputSchema.safeParse(parseGeminiJson(response.text ?? "{}"));
+    const parsed = aiAnalysisOutputSchema.safeParse(json);
     if (!parsed.success) {
       console.error("Analysis Zod mismatch:", parsed.error.flatten());
       return buildManualReviewAnalysis(params.steps, params.rubrics, "AI reasoning output failed validation");
@@ -215,7 +215,7 @@ Return ONLY valid JSON:
     return buildManualReviewAnalysis(
       params.steps,
       params.rubrics,
-      err instanceof Error ? err.message : "Reasoning API error"
+      userFacingAiFailureReason(err)
     );
   }
 }

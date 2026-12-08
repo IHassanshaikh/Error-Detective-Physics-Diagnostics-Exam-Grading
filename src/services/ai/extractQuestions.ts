@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { GoogleGenAI } from "@google/genai";
 import { extractedQuestionPaperSchema } from "@/lib/validation";
-import { generateWithGeminiFallback, parseGeminiJson } from "./geminiHelper";
+import { generateGeminiJson } from "./geminiHelper";
 import { readWordDocument, wordContentToParts } from "./wordDocument";
 
 export interface ExtractedQuestionItem {
@@ -81,13 +81,11 @@ Return ONLY valid JSON matching:
       parts.push({ inlineData: { mimeType, data: fileBytes.toString("base64") } });
     }
 
-    const response = await generateWithGeminiFallback(ai, {
-      contents: [{ role: "user", parts }],
-      config: { responseMimeType: "application/json", temperature: 0 },
-    });
-
     const parsed = extractedQuestionPaperSchema.safeParse(
-      parseGeminiJson(response.text ?? "{}")
+      await generateGeminiJson(ai, {
+        contents: [{ role: "user", parts }],
+        config: { responseMimeType: "application/json", temperature: 0 },
+      })
     );
     if (!parsed.success) {
       throw new Error("Could not parse structured questions from the uploaded question sheet.");

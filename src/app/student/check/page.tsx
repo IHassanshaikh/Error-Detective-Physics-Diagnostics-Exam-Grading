@@ -20,17 +20,27 @@ export default function StudentCheckSolutionPage() {
   const [problemFileName, setProblemFileName] = useState("");
   const [readingProblem, setReadingProblem] = useState(false);
   const [problemNote, setProblemNote] = useState("");
+  const [paperQuestions, setPaperQuestions] = useState<{ number: number; text: string }[]>([]);
+  const [selectedQuestion, setSelectedQuestion] = useState("all");
 
   async function handleProblemFile(problemFile: File) {
     setError("");
     setProblemNote("");
+    setPaperQuestions([]);
+    setSelectedQuestion("all");
     setProblemFileName(problemFile.name);
     setReadingProblem(true);
     try {
       const form = new FormData();
       await appendUpload(form, "file", problemFile);
       const res = await fetch("/api/student/problem-statement", { method: "POST", body: form });
-      const data = await readApiJson<{ error?: string; problemStatement?: string; topic?: string; questionCount?: number }>(
+      const data = await readApiJson<{
+        error?: string;
+        problemStatement?: string;
+        topic?: string;
+        questionCount?: number;
+        questions?: { number: number; text: string }[];
+      }>(
         res,
         "Could not read the problem statement"
       );
@@ -39,9 +49,11 @@ export default function StudentCheckSolutionPage() {
       } else {
         setProblemStatement(data.problemStatement);
         if (!topic && data.topic) setTopic(data.topic);
+        const multiple = (data.questions?.length ?? 0) > 1;
+        setPaperQuestions(multiple ? data.questions! : []);
         setProblemNote(
-          (data.questionCount ?? 1) > 1
-            ? `Read ${data.questionCount} questions from the file. Keep only the one you solved, and check the text before analysing.`
+          multiple
+            ? `Read ${data.questions!.length} questions from the file. Choose the one you solved below, then check the text before analysing.`
             : "Problem statement read from the file. Please check it before analysing."
         );
       }
@@ -188,6 +200,35 @@ export default function StudentCheckSolutionPage() {
               <p role="status" className="mt-1.5 text-xs text-[#697586]">
                 {problemNote}
               </p>
+            )}
+            {paperQuestions.length > 1 && (
+              <div className="mt-2">
+                <label htmlFor="check-question-pick" className="block text-xs font-semibold text-[#17212B] mb-1.5">
+                  Which question did you solve?
+                </label>
+                <select
+                  id="check-question-pick"
+                  value={selectedQuestion}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSelectedQuestion(value);
+                    setProblemStatement(
+                      value === "all"
+                        ? paperQuestions.map((q) => `Q${q.number}. ${q.text}`).join("\n\n").slice(0, 4000)
+                        : paperQuestions.find((q) => String(q.number) === value)?.text ?? ""
+                    );
+                  }}
+                  className="w-full rounded-lg border border-[#E4E8ED] px-3.5 py-2.5 text-sm bg-white"
+                >
+                  <option value="all">All questions (as read from the file)</option>
+                  {paperQuestions.map((q) => (
+                    <option key={q.number} value={String(q.number)}>
+                      Question {q.number}: {q.text.replace(/\s+/g, " ").slice(0, 60)}
+                      {q.text.length > 60 ? "…" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
             )}
           </div>
 

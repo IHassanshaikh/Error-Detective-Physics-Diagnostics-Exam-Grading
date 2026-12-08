@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { resolveUploadValue, saveUploadedFile } from "@/lib/storage";
 import { extractQuestionsFromPaper } from "@/services/ai/extractQuestions";
-import { GeminiUnavailableError } from "@/services/ai/geminiHelper";
+import { GeminiResponseFormatError, GeminiUnavailableError } from "@/services/ai/geminiHelper";
 
 export const maxDuration = 120;
 
@@ -39,11 +39,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       problemStatement: problemStatement.slice(0, 4000),
       questionCount: questions.length,
+      // Lets the student pick the one question they solved from a multi-question paper.
+      questions: questions.map((q) => ({ number: q.questionNumber, text: q.questionText.trim().slice(0, 4000) })),
       topic: questions[0].topic || "",
     });
   } catch (err) {
     if (err instanceof GeminiUnavailableError) {
       return NextResponse.json({ error: err.message }, { status: 503 });
+    }
+    if (err instanceof GeminiResponseFormatError) {
+      console.error("Unreadable AI response:", err);
+      return NextResponse.json({ error: "The AI could not read this file this time. Please try again." }, { status: 502 });
     }
     const msg = err instanceof Error ? err.message : "";
     if (msg === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

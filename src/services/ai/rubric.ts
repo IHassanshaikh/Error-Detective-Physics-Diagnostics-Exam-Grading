@@ -128,3 +128,51 @@ export function normalizeRubricToMax(rubrics: RubricSpec[], maximumMarks: number
   const marks = distributeMarks(maximumMarks, rubrics.map((r) => r.maximumMarks));
   return rubrics.map((r, i) => ({ ...r, maximumMarks: marks[i] }));
 }
+
+/** Part labels the student wrote in their working: "(a)", "a)", "Part a", "Part (b)". */
+export function answeredPartLabels(workText: string): Set<string> {
+  const labels = new Set<string>();
+  if (!workText) return labels;
+  // "(a)" anywhere after a separator; a bare "a)" only at the start of a line (so "P(A ∩ B)" is not "b)").
+  for (const m of workText.matchAll(/(?:^|[\s,;:.])\(([a-h])\)/gim)) labels.add(m[1].toLowerCase());
+  for (const m of workText.matchAll(/^[ \t]*([a-h])\)/gm)) labels.add(m[1]);
+  for (const m of workText.matchAll(/\bpart\s*\(?([a-h])\b/gi)) labels.add(m[1].toLowerCase());
+  return labels;
+}
+
+type CriteriaAssessment = {
+  criterionName: string;
+  evidenceStatus: "MET" | "PARTIAL" | "MISSED";
+  isPropagatedOnly?: boolean;
+  explanation: string;
+};
+
+/**
+ * A "Part (x)" criterion cannot be met when the student labelled their parts and never
+ * wrote part (x). Only applies when at least one part label appears in the working, so
+ * unlabelled answers are left to the AI's judgement.
+ */
+export function missUnansweredParts<T extends { criteria_assessment: CriteriaAssessment[]; notes?: string[] }>(
+  analysis: T,
+  workText: string
+): T {
+  const answered = answeredPartLabels(workText);
+  if (answered.size === 0) return analysis;
+  const missed: string[] = [];
+  const criteria = analysis.criteria_assessment.map((c) => {
+    const label = /^part \(([a-h])\)$/i.exec(c.criterionName.trim())?.[1]?.toLowerCase();
+    if (!label || answered.has(label) || c.evidenceStatus === "MISSED") return c;
+    missed.push(`(${label})`);
+    return {
+      ...c,
+      evidenceStatus: "MISSED" as const,
+      explanation: `No answer for part (${label}) was found in the working.`,
+    };
+  });
+  if (missed.length === 0) return analysis;
+  return {
+    ...analysis,
+    criteria_assessment: criteria,
+    notes: [...(analysis.notes ?? []), `Part ${missed.join(", ")} not found in the working; no marks given.`],
+  };
+}

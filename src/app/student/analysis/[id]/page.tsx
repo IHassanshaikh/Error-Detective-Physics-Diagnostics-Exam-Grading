@@ -21,6 +21,7 @@ interface SubmissionDetail {
     maximumMarks: number;
     firstErrorStep: number | null;
     sympyVerified: boolean;
+    autoGraded?: boolean;
     unitVerified: boolean;
     evaluationExplanation: string;
     stepsAnalysisJson: string;
@@ -333,10 +334,15 @@ export default function StudentAnalysisPage() {
                   {sub.evaluationResult.evaluationExplanation}
                 </div>
 
-                {sub.evaluationResult.detectedErrors.length === 0 ? (
+                {sub.evaluationResult.autoGraded === false ? (
+                  <div className="rounded-lg border border-[#F4DBAC] bg-[#FDF5E7] p-4 text-xs text-[#B87718] font-medium flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    This answer could not be checked automatically, so no errors are listed. Please try again.
+                  </div>
+                ) : sub.evaluationResult.detectedErrors.length === 0 ? (
                   <div className="rounded-lg border border-[#BCE3D0] bg-[#EAF6F0] p-4 text-xs text-[#21865B] font-medium flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    No physics or calculation errors detected in your working.
+                    No calculation or reasoning errors detected in your working.
                   </div>
                 ) : (
                   <div className="space-y-3">

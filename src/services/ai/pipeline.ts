@@ -5,7 +5,7 @@ import { preprocessSolutionImage, verifyMathSteps } from "@/services/mathematics
 import { extractHandwrittenSolution, type ExtractionResult } from "./extract";
 import { analyzeSolution } from "./analyze";
 import { reconcileWithVerification } from "./reconcile";
-import { buildDefaultRubric, normalizeRubricToMax, type RubricSpec } from "./rubric";
+import { buildDefaultRubric, missUnansweredParts, normalizeRubricToMax, type RubricSpec } from "./rubric";
 import { calculateDeterministicScore } from "@/services/scoring/engine";
 import type { BoundingBox, CheckingMode, ExtractedStep } from "@/types";
 
@@ -62,6 +62,7 @@ export async function runFullEvaluationPipeline(params: {
   let pageNumber = 1;
   let questionBbox: BoundingBox | undefined;
   let anchorText: string | undefined;
+  let rawText = "";
 
   if (params.confirmedSteps && params.confirmedSteps.length > 0) {
     steps = params.confirmedSteps;
@@ -79,6 +80,7 @@ export async function runFullEvaluationPipeline(params: {
     pageNumber = clampPage(extraction.page_number, params.pageCount);
     questionBbox = extraction.question_bbox;
     anchorText = extraction.anchor_text;
+    rawText = extraction.raw_text ?? "";
   }
 
   // Step 3: independent verification (SymPy + Pint) - fails CLOSED when the engine is unavailable
@@ -101,7 +103,8 @@ export async function runFullEvaluationPipeline(params: {
     checkingMode: params.checkingMode,
   });
   const reconciled = reconcileWithVerification(rawAnalysis, mathVerification, rubrics);
-  const analysis = reconciled.analysis;
+  const workText = [rawText, ...steps.map((s) => `${s.content} ${s.latex ?? ""}`)].join("\n");
+  const analysis = missUnansweredParts(reconciled.analysis, workText);
 
   // Step 5: deterministic scoring - criteria the AI skipped are NEVER silently given full marks
   const unassessed: string[] = [];

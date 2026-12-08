@@ -65,12 +65,124 @@ export function extractGeminiErrorMessage(err: unknown): string {
   return raw;
 }
 
+/**
+ * Fix the near-JSON the model occasionally returns even in JSON mode: comments,
+ * trailing commas and prose around the object. String contents are left untouched.
+ */
+export function repairJsonText(text: string): string {
+  const start = text.search(/[{[]/);
+  const end = Math.max(text.lastIndexOf("}"), text.lastIndexOf("]"));
+  const body = start >= 0 && end > start ? text.slice(start, end + 1) : text;
+
+  // Pass 1: comments out. Pass 2: trailing commas out (a comment may sit between them).
+  const withoutComments = mapOutsideStrings(body, (src, i, out) => {
+    if (src[i] === "/" && src[i + 1] === "/") {
+      while (i < src.length && src[i] !== "\n") i++;
+      out.push("\n");
+      return i;
+    }
+    if (src[i] === "/" && src[i + 1] === "*") {
+      const close = src.indexOf("*/", i + 2);
+      return close < 0 ? src.length : close + 1;
+    }
+    return null;
+  });
+  return mapOutsideStrings(withoutComments, (src, i) => {
+    if (src[i] !== ",") return null;
+    let j = i + 1;
+    while (j < src.length && /\s/.test(src[j])) j++;
+    return src[j] === "}" || src[j] === "]" ? i : null;
+  });
+}
+
+/**
+ * Copy `src`, letting `handle` rewrite characters outside JSON strings. `handle` returns
+ * the index of the last character it consumed (pushing any replacement to `out`), or null
+ * to copy the character as is.
+ */
+function mapOutsideStrings(
+  src: string,
+  handle: (src: string, i: number, out: string[]) => number | null
+): string {
+  const out: string[] = [];
+  let inString = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inString) {
+      out.push(ch);
+      if (ch === "\\") {
+        out.push(src[i + 1] ?? "");
+        i++;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out.push(ch);
+      continue;
+    }
+    const consumed = handle(src, i, out);
+    if (consumed === null) out.push(ch);
+    else i = consumed;
+  }
+  return out.join("");
+}
+
 export function parseGeminiJson(rawText: string): unknown {
   let cleaned = (rawText || "").trim();
   if (cleaned.startsWith("```")) {
     cleaned = cleaned.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
   }
-  return JSON.parse(cleaned);
+  try {
+    return JSON.parse(cleaned);
+  } catch (err) {
+    try {
+      return JSON.parse(repairJsonText(cleaned));
+    } catch {
+      throw new GeminiResponseFormatError(err instanceof Error ? err.message : String(err));
+    }
+  }
+}
+
+/** The model answered, but not with readable JSON. */
+export class GeminiResponseFormatError extends Error {
+  constructor(detail: string) {
+    super(`AI response was not valid JSON: ${detail}`);
+    this.name = "GeminiResponseFormatError";
+  }
+}
+
+/**
+ * generateWithGeminiFallback + parseGeminiJson, asking the model once more when the
+ * reply is not readable JSON (a one-off formatting slip, not a content problem).
+ */
+export async function generateGeminiJson(
+  ai: GoogleGenAI,
+  params: GenerateContentParams,
+  attempts = 2
+): Promise<unknown> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const response = await generateWithGeminiFallback(ai, params);
+    try {
+      return parseGeminiJson(response.text ?? "{}");
+    } catch (err) {
+      lastError = err;
+      console.warn(`Gemini returned unreadable JSON (attempt ${attempt + 1}/${attempts})`);
+    }
+  }
+  throw lastError;
+}
+
+/** Short reason that is safe to show to students and examiners (details stay in the server log). */
+export function userFacingAiFailureReason(err: unknown): string {
+  if (err instanceof GeminiUnavailableError) return "the AI service is busy right now";
+  if (err instanceof GeminiResponseFormatError || err instanceof SyntaxError) {
+    return "the AI response could not be read";
+  }
+  return "the AI service returned an error";
 }
 
 export async function withGeminiRetry<T>(

@@ -1,6 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaLibSQL } from "@prisma/adapter-libsql";
-import { bootstrapSqliteDatabase } from "./bootstrapDb";
+import { bootstrapSqliteDatabase, seedIfEmpty } from "./bootstrapDb";
 
 const VERCEL_TMP_DB_URL = "file:/tmp/error-detective.db";
 
@@ -39,12 +39,33 @@ function libsqlConfig(): { url: string; authToken?: string; source: string } | n
   return { url: found.value, source: found.key, ...(token ? { authToken: token.value } : {}) };
 }
 
+/**
+ * Supabase / Postgres (Vercel Supabase integration). The client is generated for
+ * Postgres at build time by scripts/prisma-setup.mjs when POSTGRES_PRISMA_URL exists.
+ * All tables live in their own schema so other tables in the database are untouched.
+ * Keep the schema name in sync with scripts/prisma-setup.mjs.
+ */
+function postgresUrl(): string | null {
+  const pooled = process.env.POSTGRES_PRISMA_URL?.trim();
+  if (!pooled) return null;
+  const u = new URL(pooled);
+  u.searchParams.set("schema", (process.env.POSTGRES_SCHEMA || "error_detective").replace(/[^a-z0-9_]/gi, ""));
+  // One connection per serverless instance through the Supabase pooler.
+  if (!u.searchParams.has("connection_limit")) u.searchParams.set("connection_limit", "1");
+  return u.toString();
+}
+
+export function isPostgresDb(): boolean {
+  return postgresUrl() !== null;
+}
+
 export function isPersistentHostedDb(): boolean {
-  return libsqlConfig() !== null;
+  return isPostgresDb() || libsqlConfig() !== null;
 }
 
 /** Name (never the value) of the env var the hosted database URL was read from. */
 export function hostedDbSource(): string | null {
+  if (isPostgresDb()) return "POSTGRES_PRISMA_URL";
   return libsqlConfig()?.source ?? null;
 }
 
@@ -55,10 +76,13 @@ export function isVercelTemporaryDb(): boolean {
   return !raw || raw.startsWith("file:");
 }
 
-function withBootstrap(baseClient: PrismaClient): PrismaClient {
+function withBootstrap(
+  baseClient: PrismaClient,
+  bootstrap: (client: PrismaClient) => Promise<void> = bootstrapSqliteDatabase
+): PrismaClient {
   const ensureReady = () => {
     if (!globalForPrisma.readyPromise) {
-      globalForPrisma.readyPromise = bootstrapSqliteDatabase(baseClient).catch((err) => {
+      globalForPrisma.readyPromise = bootstrap(baseClient).catch((err) => {
         globalForPrisma.readyPromise = undefined;
         throw err;
       });
@@ -80,6 +104,12 @@ function withBootstrap(baseClient: PrismaClient): PrismaClient {
 
 function createPrismaClient(): PrismaClient {
   const log: ("error" | "warn")[] = process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"];
+  const pg = postgresUrl();
+  if (pg) {
+    // Tables are created by `prisma db push` during the production build; only seed here.
+    return withBootstrap(new PrismaClient({ datasources: { db: { url: pg } }, log }), seedIfEmpty);
+  }
+
   const hosted = libsqlConfig();
   if (hosted) {
     // Tables are created (IF NOT EXISTS) and demo data seeded only when the database is empty.

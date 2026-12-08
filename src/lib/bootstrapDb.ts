@@ -246,6 +246,11 @@ export async function bootstrapSqliteDatabase(client: PrismaClient): Promise<voi
     await client.$executeRawUnsafe(statement);
   }
 
+  await seedIfEmpty(client);
+}
+
+/** Seed demo accounts and reference data only into an empty database. */
+export async function seedIfEmpty(client: PrismaClient): Promise<void> {
   const userCount = await client.user.count();
   if (userCount === 0) {
     await seedDatabase(client);

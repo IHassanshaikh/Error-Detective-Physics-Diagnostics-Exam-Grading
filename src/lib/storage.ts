@@ -82,7 +82,17 @@ export function mimeTypeForExtension(ext: string): string | undefined {
 /* and be pulled back on demand by whichever instance needs it.        */
 /* ------------------------------------------------------------------ */
 
+/**
+ * A connected Vercel Blob store authenticates either with OIDC (BLOB_STORE_ID, the
+ * default when a store is connected to a project) or with BLOB_READ_WRITE_TOKEN.
+ * The SDK picks whichever is present.
+ */
 export function isBlobStorageEnabled(): boolean {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim() || process.env.BLOB_STORE_ID?.trim());
+}
+
+/** Browser -> Blob uploads (files over ~4.5 MB) need the read-write token to sign client tokens. */
+export function isDirectUploadEnabled(): boolean {
   return Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim());
 }
 
@@ -155,7 +165,7 @@ export async function resolveUploadValue(value: FormDataEntryValue | null, owner
   if (!pathname.startsWith(`${INCOMING_BLOB_PREFIX}${ownerPrefix}/`) || pathname.includes("..")) {
     throw new Error("Invalid uploaded file reference.");
   }
-  if (!isBlobStorageEnabled()) throw new Error("Direct uploads are not configured.");
+  if (!isDirectUploadEnabled()) throw new Error("Direct uploads are not configured.");
   const data = await readBlob(pathname);
   if (!data) throw new Error("Uploaded file could not be found. Please upload it again.");
   const name = path.basename(String(ref.name ?? pathname)).slice(0, 200);

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { getCurrentSession } from "@/lib/auth";
-import { INCOMING_BLOB_PREFIX, isBlobStorageEnabled } from "@/lib/storage";
+import { INCOMING_BLOB_PREFIX, isDirectUploadEnabled } from "@/lib/storage";
 
 /**
  * Direct browser -> Vercel Blob uploads. Serverless requests are capped at ~4.5 MB,
@@ -19,11 +19,11 @@ const ALLOWED_CONTENT_TYPES = [
 ];
 
 export async function GET() {
-  return NextResponse.json({ enabled: isBlobStorageEnabled() });
+  return NextResponse.json({ enabled: isDirectUploadEnabled() });
 }
 
 export async function POST(req: NextRequest) {
-  if (!isBlobStorageEnabled()) {
+  if (!isDirectUploadEnabled()) {
     return NextResponse.json({ error: "Direct uploads are not configured" }, { status: 501 });
   }
   const session = await getCurrentSession();

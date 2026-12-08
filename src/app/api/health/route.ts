@@ -8,6 +8,7 @@ import { mathEngineStatus } from "@/services/mathematics/client";
 export async function GET() {
   let dbOk = true;
   let dbError: string | undefined;
+  const dbStart = performance.now();
   try {
     await prisma.user.count();
   } catch (err) {
@@ -16,10 +17,14 @@ export async function GET() {
     dbError = errorCode(err);
   }
 
+  const dbMs = performance.now() - dbStart;
+
   const authSecretConfigured = isAuthSecretConfigured();
   const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
   const pythonEngineConfigured = Boolean(process.env.PYTHON_ENGINE_URL?.trim());
+  const mathStart = performance.now();
   const mathEngine = await mathEngineStatus();
+  const mathMs = performance.now() - mathStart;
   const ok = dbOk && authSecretConfigured;
 
   return NextResponse.json(
@@ -39,6 +44,10 @@ export async function GET() {
       // "unreachable": answers are AI-graded only and every one is flagged for examiner review.
       mathEngine,
     },
-    { status: ok ? 200 : 503 }
+    {
+      status: ok ? 200 : 503,
+      // Durations only (no hosts or values), to tell database latency apart from network latency.
+      headers: { "Server-Timing": `db;dur=${dbMs.toFixed(0)}, math;dur=${mathMs.toFixed(0)}` },
+    }
   );
 }

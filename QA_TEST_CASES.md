@@ -82,5 +82,5 @@ Run: `node scripts/qa/api-suite.mjs http://localhost:3100 <dir> --ai` (dir holds
 | TC-69 | Student | delete submission | gone from history/dashboard; DNA counts reversed | reversed (suite Z1b; live after `5b1b489`) | LOCAL, LIVE | FAIL → PASS |
 | TC-70 | Responsive | 23 pages × 1920/1440/1024/768/430/390/375 | no horizontal overflow, no page errors | 161/161 clean (local prod build, same build as live) | LOCAL | PASS |
 | TC-71 | Verification | SymPy engine on production | reachable | "Math verification engine unavailable" on every live answer → all flagged for review | LIVE | FAIL (configuration) |
-| TC-72 | Performance | live API latency | < 1 s | `/api/auth/me` 0.3 s; DB routes 1.2–6.5 s | LIVE | FAIL (configuration) |
+| TC-72 | Performance | live API latency | < 1 s | Before (`iad1`): `/api/auth/me` 0.3 s; DB routes 1.2–6.5 s. After `bom1` (`1d456e5`): `/api/auth/me` 0.08 s; health 0.75 s (DB 0.66–0.74 s per query); settings 1.3–1.5 s; dashboard 2.1 s | LIVE | FAIL (configuration — DB still far, see audit §17 B) |
 | TC-73 | Consistency | same sheet graded repeatedly | same marks | totals 27.25–28.75; Q1 2.5–5, Q5 3.25–6 | LOCAL, LIVE | FAIL (open) |

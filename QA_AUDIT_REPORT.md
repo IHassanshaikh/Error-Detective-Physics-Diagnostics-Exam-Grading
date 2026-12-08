@@ -86,6 +86,8 @@ No secrets were found committed (`.env*`, DB, storage are git-ignored).
 ## 10. Performance
 - Live page TTFB 50–570 ms; 404 ~1 s. Evaluation of a 6-question, 3-page sheet ≈ 64 s (Gemini) — runs inside the request; Vercel function limits apply. Recommend a background job queue.
 - Pass 5 live latency (functions run in `iad1`): `/api/auth/me` (no DB) 0.3 s; `/api/settings` 2.0 s; student dashboard 3.1 s; examiner dashboard 6.5 s; analytics 4.0 s. Each DB query costs ~0.3–2 s ⇒ the database is far from the functions. Grading: student check 27 s, 6-question sheet 81 s, Quick Check 96 s, question-paper read 26–37 s.
+- Region change (`1d456e5`, `vercel.json` `regions: ["bom1"]`, owner-approved; Supabase project is in Mumbai / ap-south-1): `x-vercel-id` now `bom1::bom1`. Warm latency before → after: `/api/settings` 2.1 → 1.3–1.5 s; examiner dashboard 3.1 → 2.1 s; analytics 1.9 → 1.3 s; `/api/health` 1.2 → 0.75 s; `/api/auth/me` (no DB) 0.3 → 0.08 s.
+- `/api/health` now sends `Server-Timing: db;dur=…, math;dur=…` (`0f67835`). Measured on live after the move: one `user.count()` takes **657–742 ms** warm (2.4 s cold). A same-region query should take a few ms, so the database connection still crosses regions — see §17 item B.
 - Lighthouse / Core Web Vitals: **NOT TESTED**.
 
 ## 11. Automated tests
@@ -130,7 +132,7 @@ Deployed by fast-forwarding `main` to `qa/audit-fixes`; Vercel served the new bu
 | # | Issue | Impact | What is needed |
 |---|---|---|---|
 | A | **SymPy verification engine unreachable from production** (`PYTHON_ENGINE_URL` is set but does not answer) | Every live answer is AI-judged only and flagged "requires review" | Deploy `python-engine/` (FastAPI) somewhere public (Render / Railway / Fly) and set its URL; `/api/health` → `mathEngine` now shows `reachable` / `unreachable` |
-| B | **Functions in `iad1`, database far away** | 1–2 s per query; dashboards 3–6.5 s | Set the Vercel function region to the Supabase project's region (production config change — owner approval) |
+| B | **Database queries still slow after moving functions to `bom1`** (done in `1d456e5`; routes 30–40 % faster) | One warm `count()` still takes ~0.66–0.74 s (`Server-Timing` on `/api/health`); dashboards ~2 s | Check in Supabase → Connect that the pooler host in `POSTGRES_PRISMA_URL` is `aws-…-ap-south-1.pooler.supabase.com` and uses the transaction pooler (port 6543). If it names another region, the project or its pooler is not in Mumbai; pick the Vercel region that matches it |
 | C | **Grading variance** | Same sheet: 27.25–28.75 / 30 across runs (Q1 2.5–5, Q5 3.25–6) | Keep examiner review/approval; consider majority-vote grading or stricter rubrics with examiner-entered reference answers |
 | D | Leftover QA-TEST rows in the demo student's Mistake DNA (from deletes made before `5b1b489` was live) and QA-TEST PDFs in Blob | Demo student's DNA shows 3 opportunities / 0 errors per category | Run in Supabase SQL: `DELETE FROM error_detective.mistake_profiles WHERE student_id = 'demo-student-profile' AND topic LIKE 'QA-TEST%';` — Blob files under `answer-sheets/` uploaded 2026-12-08/09 can be removed in the Blob dashboard |
 | E | S10, S11, S14, S15, Quick Check assigns sheets to the first student, evaluation runs inside the request | see §7 | product / infrastructure decisions |

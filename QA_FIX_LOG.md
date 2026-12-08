@@ -79,6 +79,8 @@ Test data: the owner's 6-question probability question paper (PDF, 30 marks) and
 | (this commit) | `/api/health` said `pythonEngineConfigured: true` while every live answer reported "Math verification engine unavailable" | Health checked only that the env var exists | `mathEngine: reachable / local-cli / unreachable / not-configured` (pings `/health`, 3 s) | — |
 | (this commit) | `/api/health` (public) returned up to 300 chars of the raw DB error | — | Returns the error code only | — |
 | (this commit) | Quick Check question boxes showed "rolled twice.Let A" | Single-line inputs drop line breaks | Line breaks joined with a space when filling | — |
+| `1d456e5` | Live functions ran in `iad1` (US East); the Supabase database is in Mumbai | No region set in `vercel.json` | `regions: ["bom1"]` (owner-approved); routes 30–40 % faster, `x-vercel-id` `bom1::bom1` | live latency re-measured (TC-72) |
+| `0f67835` | Could not tell database time from network time on live | — | `/api/health` sends `Server-Timing` (`db`, `math` durations only) | live check |
 | `967115f` | SQLite bootstrap tests timed out at 5 s on a busy machine (flaky) | Real file I/O + argon2 | 30 s timeout for that file | — |
 
-Not code bugs (configuration / product decisions — see `QA_AUDIT_REPORT.md` §17): Python verification engine unreachable from production; Vercel functions in `iad1` far from the database; grading variance between runs; Blob files not removed on delete.
+Not code bugs (configuration / product decisions — see `QA_AUDIT_REPORT.md` §17): Python verification engine unreachable from production; database queries still ~0.7 s each after moving functions to `bom1` (pooler region to check); grading variance between runs; Blob files not removed on delete.

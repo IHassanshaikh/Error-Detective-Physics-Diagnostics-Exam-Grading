@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { prisma, TX_OPTIONS } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { materializeStorageFile } from "@/lib/storage";
 import { recordMistakeOpportunity } from "@/lib/mistakeTracking";
@@ -149,7 +149,7 @@ export async function POST(
           evaluationResult: { include: { criteria: true, detectedErrors: true } },
         },
       });
-    });
+    }, TX_OPTIONS);
 
     return NextResponse.json({ submission: updated });
   } catch (err) {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "path";
-import { prisma } from "@/lib/prisma";
+import { prisma, TX_OPTIONS } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { resolveUploadValue, saveUploadedFile, STORAGE_DIRS } from "@/lib/storage";
 import { checkingModeSchema } from "@/lib/validation";
@@ -168,7 +168,7 @@ export async function POST(req: NextRequest) {
       }
 
       return created;
-    });
+    }, TX_OPTIONS);
 
     return NextResponse.json({ submission }, { status: 201 });
   } catch (err) {

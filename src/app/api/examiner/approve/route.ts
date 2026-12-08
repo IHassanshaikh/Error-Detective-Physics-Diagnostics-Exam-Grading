@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { prisma, TX_OPTIONS } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { approveEvaluationSchema, parseJsonBody } from "@/lib/validation";
 
@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
       });
 
       return evalUpdated;
-    });
+    }, TX_OPTIONS);
 
     return NextResponse.json({ evaluation: updated });
   } catch (err) {

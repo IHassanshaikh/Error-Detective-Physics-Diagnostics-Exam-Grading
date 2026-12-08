@@ -1,5 +1,5 @@
 import fs from "fs/promises";
-import { prisma } from "@/lib/prisma";
+import { prisma, TX_OPTIONS } from "@/lib/prisma";
 import { materializeStorageFile } from "@/lib/storage";
 import { countPdfPages } from "@/lib/pdf";
 import { runFullEvaluationPipeline } from "@/services/ai/pipeline";
@@ -201,7 +201,7 @@ export async function evaluateAnswerSheetById(
             },
             include: { criteria: true, detectedErrors: true },
           });
-        });
+        }, TX_OPTIONS);
 
         evaluatedQuestions.push({ questionId: q.id, questionNumber: q.questionNumber, evaluation });
       }

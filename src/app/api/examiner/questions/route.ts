@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { prisma, TX_OPTIONS } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import {
   batchQuestionsSchema,
@@ -135,7 +135,7 @@ export async function PUT(req: NextRequest) {
         out.push(question);
       }
       return out;
-    });
+    }, TX_OPTIONS);
 
     return NextResponse.json({ questions: created }, { status: 201 });
   } catch (err) {
@@ -205,7 +205,7 @@ export async function PATCH(req: NextRequest) {
         where: { id: q.id },
         include: { rubrics: true },
       });
-    });
+    }, TX_OPTIONS);
 
     return NextResponse.json({ question: updated });
   } catch (err) {

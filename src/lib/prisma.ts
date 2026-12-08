@@ -131,3 +131,10 @@ export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
 }
+
+/**
+ * Options for interactive transactions. Prisma's defaults (2 s to get a connection, 5 s in
+ * total) are too short when the hosted database is far from the serverless region: a
+ * submission save is ~15–25 round trips, and each one can take several hundred ms.
+ */
+export const TX_OPTIONS = { maxWait: 15_000, timeout: 60_000 } as const;

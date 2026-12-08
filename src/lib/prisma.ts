@@ -13,15 +13,39 @@ const globalForPrisma = globalThis as unknown as {
  * Persistent hosted SQLite (Turso / libSQL). Set by the Vercel Turso integration
  * as TURSO_DATABASE_URL + TURSO_AUTH_TOKEN. Keeps the same SQLite schema as local dev.
  */
-function libsqlConfig(): { url: string; authToken?: string } | null {
-  const url = (process.env.TURSO_DATABASE_URL ?? process.env.LIBSQL_DATABASE_URL ?? "").trim();
-  if (!url) return null;
-  const authToken = (process.env.TURSO_AUTH_TOKEN ?? process.env.LIBSQL_AUTH_TOKEN ?? "").trim();
-  return { url, ...(authToken ? { authToken } : {}) };
+const LIBSQL_URL_RE = /^(libsql|wss?|https?):\/\//i;
+
+/** First non-empty env var whose name ends with one of the suffixes (integrations may add a prefix). */
+function findEnv(suffixes: string[], accept: (v: string) => boolean = () => true): { key: string; value: string } | null {
+  for (const suffix of suffixes) {
+    const exact = process.env[suffix]?.trim();
+    if (exact && accept(exact)) return { key: suffix, value: exact };
+  }
+  for (const [key, raw] of Object.entries(process.env)) {
+    const value = raw?.trim();
+    if (value && suffixes.some((s) => key.endsWith(`_${s}`)) && accept(value)) return { key, value };
+  }
+  return null;
+}
+
+function libsqlConfig(): { url: string; authToken?: string; source: string } | null {
+  const isRemote = (v: string) => LIBSQL_URL_RE.test(v);
+  const found =
+    findEnv(["TURSO_DATABASE_URL", "LIBSQL_DATABASE_URL", "TURSO_URL", "LIBSQL_URL"], (v) => isRemote(v) || v.startsWith("file:")) ??
+    // Some setups put the libsql:// address straight into DATABASE_URL.
+    findEnv(["DATABASE_URL"], isRemote);
+  if (!found) return null;
+  const token = findEnv(["TURSO_AUTH_TOKEN", "LIBSQL_AUTH_TOKEN", "TURSO_TOKEN", "DATABASE_AUTH_TOKEN"]);
+  return { url: found.value, source: found.key, ...(token ? { authToken: token.value } : {}) };
 }
 
 export function isPersistentHostedDb(): boolean {
   return libsqlConfig() !== null;
+}
+
+/** Name (never the value) of the env var the hosted database URL was read from. */
+export function hostedDbSource(): string | null {
+  return libsqlConfig()?.source ?? null;
 }
 
 export function isVercelTemporaryDb(): boolean {
@@ -59,7 +83,9 @@ function createPrismaClient(): PrismaClient {
   const hosted = libsqlConfig();
   if (hosted) {
     // Tables are created (IF NOT EXISTS) and demo data seeded only when the database is empty.
-    return withBootstrap(new PrismaClient({ adapter: new PrismaLibSQL(hosted), log }));
+    return withBootstrap(
+      new PrismaClient({ adapter: new PrismaLibSQL({ url: hosted.url, authToken: hosted.authToken }), log })
+    );
   }
 
   const useTempDb = isVercelTemporaryDb();

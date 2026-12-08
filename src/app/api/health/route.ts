@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma, isPersistentHostedDb, isVercelTemporaryDb } from "@/lib/prisma";
+import { prisma, hostedDbSource, isPersistentHostedDb, isVercelTemporaryDb } from "@/lib/prisma";
 import { isBlobStorageEnabled, isDirectUploadEnabled } from "@/lib/storage";
 import { isAuthSecretConfigured } from "@/lib/auth";
 
@@ -23,6 +23,8 @@ export async function GET() {
       status: ok ? "ok" : "degraded",
       db: dbOk ? "connected" : "error",
       dbMode: isPersistentHostedDb() ? "hosted-libsql" : isVercelTemporaryDb() ? "temporary-sqlite" : "configured",
+      // Names only (never values) so a mis-named integration variable can be diagnosed.
+      dbEnv: hostedDbSource() ?? (Object.keys(process.env).filter((k) => /TURSO|LIBSQL/i.test(k)).join(",") || "none"),
       // "temporary" = per-instance /tmp on Vercel: uploads can vanish between requests.
       largeUploads: isDirectUploadEnabled() ? "direct-to-blob" : "limited-to-4.5MB",
       fileStorage: isBlobStorageEnabled() ? "vercel-blob" : process.env.VERCEL === "1" ? "temporary" : "local-disk",

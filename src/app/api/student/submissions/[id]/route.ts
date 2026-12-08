@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma, TX_OPTIONS } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { materializeStorageFile } from "@/lib/storage";
-import { recordMistakeOpportunity } from "@/lib/mistakeTracking";
+import { recordMistakeOpportunity, reverseMistakeOpportunity } from "@/lib/mistakeTracking";
 import { parseJsonBody, reanalyzeSubmissionSchema } from "@/lib/validation";
 import { runFullEvaluationPipeline } from "@/services/ai/pipeline";
 import type { CheckingMode, ExtractedStep } from "@/types";
@@ -171,13 +171,29 @@ export async function DELETE(
 
     const existing = await prisma.studentSubmission.findFirst({
       where: { id, studentId: session.studentProfileId! },
-      select: { id: true },
+      select: {
+        id: true,
+        studentId: true,
+        topic: true,
+        status: true,
+        evaluationResult: { select: { autoGraded: true, detectedErrors: { select: { errorCategory: true, isPropagated: true } } } },
+      },
     });
     if (!existing) {
       return NextResponse.json({ error: "Submission not found" }, { status: 404 });
     }
 
-    await prisma.studentSubmission.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      // Only analysed, auto-graded submissions were counted in Mistake DNA (see recordMistakeOpportunity).
+      if (existing.status === "ANALYZED" && existing.evaluationResult?.autoGraded) {
+        await reverseMistakeOpportunity(tx, {
+          studentId: existing.studentId,
+          topic: existing.topic,
+          detectedErrors: existing.evaluationResult.detectedErrors,
+        });
+      }
+      await tx.studentSubmission.delete({ where: { id } });
+    }, TX_OPTIONS);
     return NextResponse.json({ deleted: true });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";

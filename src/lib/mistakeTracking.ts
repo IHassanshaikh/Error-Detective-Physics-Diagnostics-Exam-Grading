@@ -46,3 +46,40 @@ export async function recordMistakeOpportunity(
     });
   }
 }
+
+/**
+ * Undo recordMistakeOpportunity for a submission that is being deleted, so Mistake DNA and
+ * Reports only count work that still exists. Counts never go below zero; a category row
+ * with no remaining opportunities is removed.
+ */
+export async function reverseMistakeOpportunity(
+  tx: Prisma.TransactionClient,
+  params: {
+    studentId: string;
+    topic: string;
+    detectedErrors: Array<{ errorCategory: string; isPropagated: boolean }>;
+  }
+): Promise<void> {
+  const detected = new Set(params.detectedErrors.filter((e) => !e.isPropagated).map((e) => e.errorCategory));
+  const rows = await tx.mistakeProfile.findMany({
+    where: {
+      studentId: params.studentId,
+      topic: params.topic,
+      errorCategory: { in: [...TRACKED_ERROR_CATEGORIES] },
+    },
+  });
+  for (const row of rows) {
+    if (row.opportunities <= 1) {
+      await tx.mistakeProfile.delete({ where: { id: row.id } });
+      continue;
+    }
+    const hit = detected.has(row.errorCategory) ? 1 : 0;
+    await tx.mistakeProfile.update({
+      where: { id: row.id },
+      data: {
+        opportunities: row.opportunities - 1,
+        errorCount: Math.max(0, row.errorCount - hit),
+      },
+    });
+  }
+}
